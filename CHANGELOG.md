@@ -8,7 +8,7 @@ is in step with.
 
 ### Added
 
-- The quota pools under pig's `/usage` and in `pig web`'s Usage panel (`registerUsage()`, pig's usage API), drawn as every plan is — the same bars and words as `/antigravity.usage`, which stays as it is (`QuotaClient::usageReport()`). There is no footer line for Antigravity: refreshing it is three requests to Google every few minutes. Needs a pig with `registerUsage()`.
+- The quota pools under pig's `/usage` and in `pig web`'s Usage panel (`registerUsage()`, pig's usage API), drawn as every plan is — the same bars as `/antigravity.usage`, which stays as it is, under pig's names for the windows (`5-hour limit`, `Weekly limit`) (`QuotaClient::usageReport()`). There is no footer line for Antigravity: refreshing it is three requests to Google every few minutes. Needs a pig with `registerUsage()`.
 
 ## [0.15.0] - 2026-11-21
 
