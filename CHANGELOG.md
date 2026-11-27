@@ -4,6 +4,12 @@ What changed, newest first, in pig's format: `## Unreleased` while working, `## 
 at release. The version lives in the git tag only, and follows the pi-antigravity release the port
 is in step with.
 
+## Unreleased
+
+### Added
+
+- The quota pools under pig's `/usage` and in `pig web`'s Usage panel (`registerUsage()`, pig's usage API), drawn as every plan is — the same bars and words as `/antigravity.usage`, which stays as it is (`QuotaClient::usageReport()`). There is no footer line for Antigravity: refreshing it is three requests to Google every few minutes. Needs a pig with `registerUsage()`.
+
 ## [0.15.0] - 2026-11-21
 
 In step with pi-antigravity 0.15.0.

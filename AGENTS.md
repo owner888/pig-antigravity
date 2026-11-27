@@ -64,6 +64,9 @@ this says how it is worked on. Keep this file under 100 lines.
 - **Where the usage summary differs from upstream on purpose**: `/antigravity.usage` shows a
   group's description and, in the terminal, colours (`QuotaClient::formatUsageSummary()`'s
   `$paint`); the text without colours is what a page or a pipe gets.
+- **pig's usage API is used for `/usage` and the web Usage panel only** (`QuotaClient::usageReport()`,
+  pig's own): no `status: true`, because a footer refresh is three requests to Google every few
+  minutes. `/antigravity.usage` stays upstream's summary.
 - **The reader asks Google's crawler and nothing else**: `read_url_content` never opens a
   connection to the page's own host, and `PublicUrl::check()` runs before any request.
 - **Enterprise routing never falls back**: with `Enterprise::resolve()` answering a target, the

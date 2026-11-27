@@ -56,7 +56,7 @@ Each account may be refused with a 429 at most 5 times a day (local time); after
 
 | Command | |
 | --- | --- |
-| `/antigravity.usage` | Quota left in each pool, and when it resets |
+| `/antigravity.usage` | Quota left in each pool, and when it resets (also under pig's `/usage` and the web Usage panel) |
 | `/antigravity.models [all]` | The models in the current catalog |
 | `/antigravity.accounts` | List, switch and remove linked accounts |
 | `/antigravity.refresh` | Ask the deployment for its catalog now |

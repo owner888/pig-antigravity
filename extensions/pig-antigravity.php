@@ -58,6 +58,7 @@ use Pig\CodingAgent\Extensions\ToolDefinition;
 use Pig\CodingAgent\Extensions\ExtensionApi;
 use Pig\CodingAgent\Extensions\ExtensionContext;
 use Pig\CodingAgent\Logger;
+use Pig\CodingAgent\Usage\UsageReport;
 use PigAntigravity\Accounts;
 use PigAntigravity\AccountsPanel;
 use PigAntigravity\AntigravityApi;
@@ -524,6 +525,26 @@ return function (ExtensionApi $pig): void {
             }
         },
         'Show Antigravity shared quota pools (Gemini / Claude+GPT, 5h + weekly)',
+    );
+
+    // pig's usage (`registerUsage()`, pig's own): the same pools under `/usage` and in `pig web`'s
+    // Usage panel, drawn as every plan is. No footer line: a refresh is three requests to Google
+    // (loadCodeAssist, the quota summary, the model catalogue), and every few minutes in the
+    // background is more traffic than the developer wants on an Antigravity account.
+    $pig->registerUsage(
+        'antigravity',
+        'Antigravity',
+        static function () use ($getAuthAndToken): UsageReport {
+            $authData = $getAuthAndToken();
+
+            if ($authData === null) {
+                return UsageReport::note('No Antigravity credentials. Run /login antigravity first.');
+            }
+
+            [, $token, $projectId] = $authData;
+
+            return QuotaClient::usageReport((new QuotaClient())->fetchUsage($token, $projectId));
+        },
     );
 
     $pig->registerCommand(

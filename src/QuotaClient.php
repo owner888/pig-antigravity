@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace PigAntigravity;
 
 use Closure;
+use DateTimeImmutable;
 use Pig\Ai\Http\HttpClient;
 use Pig\Ai\Http\HttpTransport;
 use Pig\Ai\Http\Request;
+use Pig\CodingAgent\Usage\UsageGroup;
+use Pig\CodingAgent\Usage\UsageMeter;
+use Pig\CodingAgent\Usage\UsageReport;
 use RuntimeException;
 use Throwable;
 
@@ -162,6 +166,38 @@ final class QuotaClient
         }
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * `fetchUsage()`'s pools as pig's usage report (`registerUsage()`), so `/usage`, its footer line
+     * and `pig web`'s Usage panel show Antigravity as they show every plan. pig's own — upstream
+     * has no such API. The footer's short names: a group's first word (`Gemini`, `Claude`), a
+     * window's `5h` / `wk`.
+     *
+     * @param array{planLabel: ?string, groups: list<array{displayName: string, description?: ?string, buckets: list<array{displayName: string, remainingFraction: float, resetTime: ?string}>}>, quotaError: ?string} $usage
+     */
+    public static function usageReport(array $usage): UsageReport
+    {
+        $note = $usage['groups'] === []
+            ? (!empty($usage['quotaError']) ? self::quotaErrorNote($usage['quotaError']) : 'No quota groups returned.')
+            : null;
+
+        return new UsageReport(array_map(static fn (array $group): UsageGroup => new UsageGroup(
+            array_map(static fn (array $bucket): UsageMeter => new UsageMeter(
+                $bucket['displayName'],
+                // Held to the bar's range as `progressBar()` holds it: pig refuses a fraction past it.
+                max(0.0, min(1.0, $bucket['remainingFraction'])),
+                empty($bucket['resetTime']) ? null : new DateTimeImmutable($bucket['resetTime']),
+                match (true) {
+                    stripos($bucket['displayName'], 'five hour') !== false => '5h',
+                    stripos($bucket['displayName'], 'week') !== false => 'wk',
+                    default => null,
+                },
+            ), $group['buckets']),
+            $group['displayName'],
+            trim((string) ($group['description'] ?? '')) ?: null,
+            strtok($group['displayName'], ' ') ?: null,
+        ), $usage['groups']), $usage['planLabel'] ?? null, $note);
     }
 
     /** What a bar is coloured as: half or more left, a fifth or more, less than that. */

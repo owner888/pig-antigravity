@@ -56,7 +56,7 @@ pig --model antigravity/gemini-3.8-flash
 
 | 命令 | |
 | --- | --- |
-| `/antigravity.usage` | 各限额池的剩余量和重置时间 |
+| `/antigravity.usage` | 各限额池的剩余量和重置时间（pig 的 `/usage` 和 web「用量」面板里也有） |
 | `/antigravity.models [all]` | 当前目录里的模型 |
 | `/antigravity.accounts` | 列出、切换、移除已关联账号 |
 | `/antigravity.refresh` | 立即向后端询问模型目录 |
