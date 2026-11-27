@@ -27,8 +27,8 @@ declare(strict_types=1);
  *   account is answered inside the request by switching to the next stored account and sending
  *   again (`AntigravityApi`'s `$failover`, below).
  * - **`registerWebPanel()`** is the web UI's accounts panel (`AccountsPanel`), which used to be
- *   written into the page: the extension describes it, the page draws it in the sidebar's
- *   Extensions group, and `/accounts` opens it.
+ *   written into the page: the extension describes it, the page opens it from the header's ⋯
+ *   menu, and `/accounts` opens it. The quota pools are pig's Usage panel (`registerUsage()`).
  * - **The model catalog is discovered** (`Discovery`, pi-antigravity's `refreshModels`): the
  *   deployment's `fetchAvailableModels` grouped into public models, filed in pig's own
  *   `models-store.json` and asked for again after four hours — at session start and after
@@ -441,28 +441,10 @@ return function (ExtensionApi $pig): void {
     $pig->registerWebPanel(
         AccountsPanel::ID,
         AccountsPanel::TITLE,
-        static function (array $request) use ($payload, $getAuthAndToken): array {
-            $locale = $request['locale'];
+        static function (array $request) use ($payload): array {
+            $state = $payload();
 
-            if ($request['section'] !== AccountsPanel::USAGE) {
-                $state = $payload();
-
-                return AccountsPanel::blocks($state['accounts'], $state['problems'], $locale);
-            }
-
-            $authData = $getAuthAndToken();
-
-            if ($authData === null) {
-                return [['type' => 'text', 'text' => AccountsPanel::say($locale, 'not_signed_in'), 'tone' => 'muted']];
-            }
-
-            [, $token, $projectId] = $authData;
-
-            try {
-                return AccountsPanel::usageBlocks((new QuotaClient())->fetchUsage($token, $projectId), $locale);
-            } catch (Throwable $e) {
-                return [['type' => 'text', 'text' => $e->getMessage(), 'tone' => 'error']];
-            }
+            return AccountsPanel::blocks($state['accounts'], $state['problems'], $request['locale']);
         },
         static function (string $action, array $args, array $request) use ($activate, $remove, $rotate, $sync): ?string {
             $sync();
@@ -481,7 +463,8 @@ return function (ExtensionApi $pig): void {
                 return AntigravityApi::redactSecrets($error->getMessage());
             }
         },
-        icon: '🔑',
+        // Not 🔑: the ⋯ menu's API Keys has that one.
+        icon: '🛰️',
         commands: ['accounts', 'antigravity.accounts'],
         // Where the accounts button always was.
         placement: 'header',

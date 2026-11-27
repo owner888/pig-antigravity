@@ -10,7 +10,8 @@ use PigAntigravity\AccountsPanel;
 /**
  * The Antigravity accounts panel as blocks (`AccountsPanel`), and those blocks drawn by the page's
  * own `panels.js` under Node — what moved out of the page's `accounts.js` must still draw what it
- * drew: the accounts with their buttons, the quota pools as bars, in both languages the page ships.
+ * drew: the accounts with their buttons, in both languages the page ships. The quota pools are
+ * pig's Usage panel now.
  */
 final class AntigravityPanelTest extends TestCase
 {
@@ -22,22 +23,6 @@ final class AntigravityPanelTest extends TestCase
         return [
             ['id' => 'a1', 'email' => 'one@example.com', 'projectId' => 'p1', 'expires' => self::NOW + 30 * 60_000, 'active' => true],
             ['id' => 'a2', 'email' => '<two>@example.com', 'projectId' => null, 'expires' => self::NOW - 1, 'active' => false],
-        ];
-    }
-
-    /** @return array<string, mixed> */
-    private static function usage(): array
-    {
-        return [
-            'planLabel' => 'Pro',
-            'quotaError' => null,
-            'groups' => [[
-                'displayName' => 'Claude & GPT models',
-                'buckets' => [
-                    ['displayName' => '5 hour limit remaining', 'remainingFraction' => 0.15, 'resetTime' => gmdate('c', intdiv(self::NOW, 1000) + 90 * 60)],
-                    ['displayName' => 'Something new', 'remainingFraction' => 0.0, 'resetTime' => null],
-                ],
-            ]],
         ];
     }
 
@@ -84,11 +69,10 @@ final class AntigravityPanelTest extends TestCase
         $this->assertSame(['id' => 'a2'], $other['actions'][0]['args']);
         $this->assertSame('Forget <two>@example.com? Its tokens are removed from this machine.', $other['actions'][1]['confirm']);
 
-        $this->assertSame(['type' => 'text', 'text' => 'bad entry skipped', 'tone' => 'error'], $blocks[2]);
-        $this->assertSame(['type' => 'lazy', 'section' => 'usage', 'placeholder' => 'Fetching…'], end($blocks));
+        $this->assertSame([['type' => 'text', 'text' => 'bad entry skipped', 'tone' => 'error']], array_slice($blocks, 2));
     }
 
-    public function testOneAccountHasNothingToRotateToAndNoneHasNoQuota(): void
+    public function testOneAccountHasNothingToRotateTo(): void
     {
         $one = AccountsPanel::blocks([self::rows()[0]], [], 'en', self::NOW);
         $this->assertNotContains('actions', array_column($one, 'type'));
@@ -109,35 +93,12 @@ final class AntigravityPanelTest extends TestCase
         $this->assertNull(AccountsPanel::expiryLabel(null, 'en', self::NOW));
     }
 
-    public function testTheQuotaIsACardOfBarsPerPool(): void
+    public function testTheQuotaIsNotDrawnHere(): void
     {
-        $blocks = AccountsPanel::usageBlocks(self::usage(), 'zh-CN', self::NOW);
+        // It is pig's Usage panel, drawn from `QuotaClient::usageReport()` as every plan's is.
+        $blocks = AccountsPanel::blocks(self::rows(), [], 'en', self::NOW);
 
-        $this->assertSame(['type' => 'text', 'text' => 'Pro', 'tone' => 'muted'], $blocks[0]);
-        $this->assertSame('card', $blocks[1]['type']);
-        $this->assertSame('Claude 与 GPT 模型', $blocks[1]['title'], 'the service\'s other spelling of the name');
-        $this->assertSame(
-            [
-                ['type' => 'meter', 'label' => '5 小时限额剩余', 'value' => 0.15, 'detail' => '1 小时 30 分后重置'],
-                ['type' => 'meter', 'label' => 'Something new', 'value' => 0.0, 'detail' => null],
-            ],
-            $blocks[1]['blocks'],
-        );
-
-        $this->assertSame([['type' => 'text', 'text' => 'quota said no', 'tone' => 'muted']], AccountsPanel::usageBlocks(['groups' => [], 'quotaError' => 'quota said no'], 'en'));
-        $this->assertSame('No quota groups returned.', AccountsPanel::usageBlocks([], 'en')[0]['text']);
-    }
-
-    public function testResetTimesAreSaidAsThePageSaidThem(): void
-    {
-        $at = static fn (int $minutes): string => gmdate('c', intdiv(self::NOW, 1000) + $minutes * 60);
-
-        $this->assertSame('resets now', AccountsPanel::resetLabel($at(-1), 'en', self::NOW));
-        $this->assertSame('resets in 45m', AccountsPanel::resetLabel($at(45), 'en', self::NOW));
-        $this->assertSame('resets in 47h 0m', AccountsPanel::resetLabel($at(47 * 60), 'en', self::NOW));
-        $this->assertSame('resets in 3d', AccountsPanel::resetLabel($at(72 * 60), 'en', self::NOW));
-        $this->assertSame('soon-ish', AccountsPanel::resetLabel('soon-ish', 'en', self::NOW), 'not a time: as sent');
-        $this->assertNull(AccountsPanel::resetLabel(null, 'en', self::NOW));
+        $this->assertSame(['actions', 'list'], array_column($blocks, 'type'));
     }
 
     public function testThePageDrawsWhatThePanelDescribes(): void
@@ -149,7 +110,6 @@ final class AntigravityPanelTest extends TestCase
 
         $fixture = [
             'accounts' => AccountsPanel::blocks(self::rows(), ['<b>bad</b>'], 'en', self::NOW),
-            'usage' => AccountsPanel::usageBlocks(self::usage(), 'en', self::NOW),
         ];
 
         $out = [];

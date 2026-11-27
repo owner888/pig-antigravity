@@ -10,6 +10,10 @@ is in step with.
 
 - The quota pools under pig's `/usage` and in `pig web`'s Usage panel (`registerUsage()`, pig's usage API), drawn as every plan is — the same bars as `/antigravity.usage`, which stays as it is, under pig's names for the windows (`5-hour limit`, `Weekly limit`) (`QuotaClient::usageReport()`). There is no footer line for Antigravity: refreshing it is three requests to Google every few minutes. Needs a pig with `registerUsage()`.
 
+### Changed
+
+- The web accounts panel shows the accounts only: its "Quota — Active Account" section is gone, since the same pools are in pig's Usage panel, drawn as every plan's are (`AccountsPanel::usageBlocks()`, `resetLabel()`, `quotaName()` and their strings removed). Its icon is 🛰️ rather than 🔑, which the ⋯ menu's API Keys already uses.
+
 ## [0.15.0] - 2026-11-21
 
 In step with pi-antigravity 0.15.0.

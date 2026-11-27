@@ -50,7 +50,7 @@ pig --model antigravity/gemini-3.8-flash
 | **`generate_image` 工具** | 生成图片，保存到 `.pig/generated-images/`，或工作目录内的指定路径。`referenceImages` 可随提示词附上最多四张项目内的 PNG、JPEG、WebP 或 GIF 参考图（每张不超过 10 MB） |
 | **`google_search` 工具** | 通过已登录账号做 Google Search grounding：一份带来源的简短证据摘要 |
 | **`read_url_content` 工具** | 通过 Google 的爬虫读取一个公开网页，交给模型的是 Markdown：去掉导航的正文，附带来源、这份副本是否完整、是否像登录墙或空的应用外壳。不执行 JavaScript，不读 PDF，拒绝内网和本机地址，长页面另存为私有临时文件。需要 PHP 的 `dom` 扩展（`apt install php-xml`、`dnf install php-xml`；Homebrew 和官方 Docker 镜像的 PHP 自带），缺少时会提示安装 |
-| **Web 面板** | 在 `pig web` 里：已关联的账号、当前用哪个、各自 token 何时到期，以及限额进度条 |
+| **Web 面板** | 在 `pig web` 里（顶栏 ⋯ 菜单的 🛰️ Antigravity）：已关联的账号、当前用哪个、各自 token 何时到期，可以启用、轮换、移除。限额进度条在 pig 的「用量」面板 |
 
 ### 命令
 

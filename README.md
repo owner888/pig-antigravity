@@ -50,7 +50,7 @@ Each account may be refused with a 429 at most 5 times a day (local time); after
 | **`generate_image` tool** | Generates an image and saves it under `.pig/generated-images/`, or a path inside the working directory. `referenceImages` sends up to four project-relative PNG, JPEG, WebP or GIF files (10 MB each) beside the prompt |
 | **`google_search` tool** | Google Search grounding through the signed-in account: a short evidence brief with sources |
 | **`read_url_content` tool** | Reads one public web page through Google's crawler and hands the model Markdown: the page's content without its navigation, with where it came from, how complete the copy is, and whether it looks like a login wall or an empty app shell. No JavaScript is run, PDFs are not read, private and local addresses are refused, and a long page is saved to a private temporary file. Needs PHP's `dom` extension (`apt install php-xml`, `dnf install php-xml`; Homebrew's and the official Docker image's PHP have it) and says so when it is missing |
-| **Web panel** | In `pig web`: the linked accounts, which one is active, when each token runs out, and the quota meters |
+| **Web panel** | In `pig web` (🛰️ Antigravity in the header's ⋯ menu): the linked accounts, which one is active, when each token runs out, with buttons to use, rotate or remove them. The quota meters are in pig's Usage panel |
 
 ### Commands
 
