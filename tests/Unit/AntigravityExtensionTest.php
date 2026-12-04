@@ -34,7 +34,7 @@ final class AntigravityExtensionTest extends TestCase
     protected function tearDown(): void
     {
         ProviderRegistry::forget();
-        ExtensionApi::forgetHttpRoutes();
+        ExtensionApi::forgetUsageSources();
         ExtensionApi::forgetWebPanels();
         rmdir($this->home);
     }
@@ -280,7 +280,7 @@ final class AntigravityExtensionTest extends TestCase
             } finally {
                 putenv($variable);
                 \Pig\Ai\Extension\ProviderRegistry::forget();
-                \Pig\CodingAgent\Extensions\ExtensionApi::forgetHttpRoutes();
+                \Pig\CodingAgent\Extensions\ExtensionApi::forgetUsageSources();
                 \Pig\CodingAgent\Extensions\ExtensionApi::forgetWebPanels();
             }
         }
@@ -405,10 +405,8 @@ final class AntigravityExtensionTest extends TestCase
         // In the header, under the plugin's name: "Accounts" is pig web's own accounts there.
         $this->assertSame('header', $panel->placement);
         $this->assertSame('Antigravity', $panel->labelFor('zh-CN'));
-        $this->assertNull(ExtensionApi::httpRouteFor('/api/accounts/usage'));
-
         ProviderRegistry::forget();
-        ExtensionApi::forgetHttpRoutes();
+        ExtensionApi::forgetUsageSources();
         ExtensionApi::forgetWebPanels();
 
         $this->assertNull(Models::find('antigravity', 'gemini-3.8-flash'));

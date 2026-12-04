@@ -12,6 +12,7 @@ is in step with.
 
 ### Changed
 
+- Test fixtures follow pig's current usage and panel registries rather than the removed HTTP route registry; prose whitespace expectations follow the reader's existing collapse rule.
 - The web accounts panel shows the accounts only: its "Quota — Active Account" section is gone, since the same pools are in pig's Usage panel, drawn as every plan's are (`AccountsPanel::usageBlocks()`, `resetLabel()`, `quotaName()` and their strings removed). Its icon is 🛰️ rather than 🔑, which the ⋯ menu's API Keys already uses.
 
 ## [0.15.0] - 2026-11-21

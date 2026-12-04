@@ -255,7 +255,8 @@ final class AntigravityReaderFoundationsTest extends TestCase
             . '<a href="https://example.com/b">https://example.com/b</a> <a href="/img"><img src="p.png" alt="P" title="x"></a> <img src="data:image/png;base64,AAAA" alt="inline"> <a href="/aria" aria-label="Labelled"></a></p>',
         ), 'https://example.com/dir/page');
 
-        $this->assertSame('[A](https://example.com/a) Top Run https://example.com/b ![P](https://example.com/dir/p.png)  [Labelled](https://example.com/aria)', $rendered);
+        // Removing the inline data image leaves adjacent whitespace, collapsed as browser prose.
+        $this->assertSame('[A](https://example.com/a) Top Run https://example.com/b ![P](https://example.com/dir/p.png) [Labelled](https://example.com/aria)', $rendered);
     }
 
     public function testCodeTablesAndListsAreWrittenAsMarkdownHasThem(): void
