@@ -40,7 +40,8 @@ this says how it is worked on. Keep this file under 100 lines.
   in this account for violation of Terms of Service") says to appeal, not to re-login.
 - **Account management belongs to core**, through registration of `Provider(managedAccounts: true)` and its
   scoped capability. The old file is a read-only migration source, never a live credential store.
-  Select or remove a named account only from a user command or authorized panel action. A quota
+  Select or remove named accounts only through the host's shared `/accounts` UI or CLI; this
+  extension keeps only its explicit legacy migration command. A quota
   or authorization refusal does not switch accounts. Keep the existing same-account capacity
   handling distinct from account management.
 - **On top of that, a daily limit of 429s per account** (`DailyRateLimits`, pig's own, default 5,
@@ -67,8 +68,8 @@ this says how it is worked on. Keep this file under 100 lines.
   `$paint`); the text without colours is what a page or a pipe gets.
 - **pig's usage API is used for `/usage` and the web Usage panel only** (`QuotaClient::usageReport()`,
   pig's own): no `status: true`, because a footer refresh is three requests to Google every few
-  minutes. `/antigravity.usage` stays upstream's summary. The web accounts panel (`AccountsPanel`)
-  draws no quota: that is the Usage panel's.
+  minutes. `/antigravity.usage` stays upstream's summary. Account management is core's shared
+  `/accounts` panel, while quota is core's Usage panel.
 - **The reader asks Google's crawler and nothing else**: `read_url_content` never opens a
   connection to the page's own host, and `PublicUrl::check()` runs before any request.
 - **Enterprise routing never falls back**: with `Enterprise::resolve()` answering a target, the

@@ -23,9 +23,8 @@ declare(strict_types=1);
  * - **`managedAccounts: true`** returns the provider-scoped core account capability from
  *   registration. The old file is read only on an explicit migration; account selection is
  *   separate from the request loop, which never switches accounts on a refusal.
- * - **`registerWebPanel()`** is the web UI's accounts panel (`AccountsPanel`), which used to be
- *   written into the page: the extension describes it, the page opens it from the header's ⋯
- *   menu, and `/accounts` opens it. The quota pools are pig's Usage panel (`registerUsage()`).
+ * - **Core `/accounts`** manages every provider's stored accounts in TUI and Web. This extension
+ *   keeps only the explicit legacy import command. The quota pools use `registerUsage()`.
  * - **The model catalog is discovered** (`Discovery`, pi-antigravity's `refreshModels`): the
  *   deployment's `fetchAvailableModels` grouped into public models, filed in pig's own
  *   `models-store.json` and asked for again after four hours — at session start and after
@@ -58,7 +57,6 @@ use Pig\CodingAgent\Logger;
 use Pig\CodingAgent\ModelRegistry;
 use Pig\CodingAgent\Usage\UsageReport;
 use PigAntigravity\Accounts;
-use PigAntigravity\AccountsPanel;
 use PigAntigravity\AntigravityApi;
 use PigAntigravity\AntigravityOauth;
 use PigAntigravity\Catalog;
@@ -217,18 +215,6 @@ return function (ExtensionApi $pig): void {
         }
     });
 
-    /** An explicitly named account; no implicit successor or request-time rotation. */
-    $find = static function (string $target) use ($accounts): ?string {
-        $all = $accounts->list();
-        foreach ($all as $row) {
-            if ($row['id'] === $target || $row['label'] === $target) {
-                return $row['id'];
-            }
-        }
-
-        return null;
-    };
-
     // ---- what every command needs ------------------------------------------------------
 
     $getAuthAndToken = static function (ModelRegistry $registry): ?array {
@@ -284,50 +270,7 @@ return function (ExtensionApi $pig): void {
         }
     };
 
-    // ---- the web UI's accounts panel ----------------------------------------------------
-
-    /** The accounts as the panel lists them. */
-    $payload = static function () use ($accounts): array {
-        try {
-            $rows = array_map(static fn (array $row): array => [...$row, 'email' => $row['label']], $accounts->list());
-
-            return ['accounts' => $rows, 'problems' => []];
-        } catch (Throwable $error) {
-            return ['accounts' => [], 'problems' => [AntigravityApi::redactSecrets($error->getMessage())]];
-        }
-    };
     $import = static fn (): int => $accounts->importLegacy(Accounts::decodeForImport(...), AntigravityOauth::accountId(...));
-
-    $pig->registerWebPanel(
-        AccountsPanel::ID,
-        AccountsPanel::TITLE,
-        static function (array $request) use ($payload): array {
-            $state = $payload();
-
-            return AccountsPanel::blocks($state['accounts'], $state['problems'], $request['locale']);
-        },
-        static function (string $action, array $args, array $request) use ($accounts, $import): ?string {
-            $id = is_string($args['id'] ?? null) ? $args['id'] : '';
-            try {
-                match ($action) {
-                    'activate' => $accounts->select($id),
-                    'remove' => $accounts->remove($id),
-                    'migrate' => $import(),
-                    default => throw new RuntimeException('Unknown account action.'),
-                };
-
-                return null;
-            } catch (Throwable $error) {
-                return AntigravityApi::redactSecrets($error->getMessage());
-            }
-        },
-        // Not 🔑: the ⋯ menu's API Keys has that one.
-        icon: '🛰️',
-        commands: ['accounts', 'antigravity.accounts'],
-        // Where the accounts button always was.
-        placement: 'header',
-        label: AccountsPanel::LABEL,
-    );
 
     // ---- commands -----------------------------------------------------------------------
 
@@ -412,45 +355,25 @@ return function (ExtensionApi $pig): void {
 
     $pig->registerCommand(
         'antigravity.accounts',
-        static function (string $args, ExtensionContext $ctx) use ($accounts, $emit, $find, $import): void {
-            if (!$ctx instanceof ExtensionCommandContext || !$ctx->isIdle()) {
-                $emit($ctx, 'Account operations require an idle user command.', 'warning');
+        static function (string $args, ExtensionContext $ctx) use ($emit, $import): void {
+            if (trim($args) !== 'migrate') {
+                $emit($ctx, 'Use /accounts to manage provider accounts, or /antigravity.accounts migrate to import the old store.');
 
                 return;
             }
-            $trimmed = trim($args);
+            if (!$ctx instanceof ExtensionCommandContext || !$ctx->isIdle()) {
+                $emit($ctx, 'Account migration requires an idle user command.', 'warning');
+
+                return;
+            }
             try {
-                if ($trimmed === 'migrate') {
-                    $added = $import();
-                    $emit($ctx, "Imported {$added} legacy accounts. Original file retained; select an account explicitly if needed.");
-
-                    return;
-                }
-                foreach (['switch ' => $accounts->select(...), 'remove ' => $accounts->remove(...)] as $verb => $action) {
-                    if (!str_starts_with($trimmed, $verb)) {
-                        continue;
-                    }
-                    $target = trim(substr($trimmed, strlen($verb)));
-                    $id = $find($target);
-                    if ($id === null) {
-                        throw new RuntimeException('Account not found.');
-                    }
-                    $action($id);
-                    $emit($ctx, $verb === 'switch ' ? 'Account selected.' : 'Account removed.');
-
-                    return;
-                }
-                $lines = [];
-                foreach ($accounts->list() as $row) {
-                    $lines[] = ($row['active'] ? '* ' : '  ') . $row['label'];
-                }
-                $emit($ctx, ($lines === [] ? 'No core-managed Antigravity accounts.' : implode("\n", $lines))
-                    . "\nUse /login antigravity, /antigravity.accounts migrate, switch <email|id>, or remove <email|id>.");
+                $added = $import();
+                $emit($ctx, "Imported {$added} legacy accounts. Original file retained; use /accounts to select an account explicitly.");
             } catch (Throwable $error) {
                 $emit($ctx, AntigravityApi::redactSecrets($error->getMessage()), 'error');
             }
         },
-        'List, switch, or remove linked Antigravity Google accounts',
+        'Migrate legacy Antigravity accounts; use /accounts for account management',
     );
 
     $pig->registerCommand(

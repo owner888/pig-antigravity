@@ -33,11 +33,11 @@ A browser opens and comes back to `localhost:51121/oauth-callback`. Then pick a 
 pig --model antigravity/gemini-3.8-flash
 ```
 
-An explicit sign-in with another authorized account keeps the previous account in pig's core account store. Select or remove a named account with the accounts panel or `/antigravity.accounts switch <email|id>` / `remove <email|id>`. Removing the active account does not choose a successor. A quota or authorization refusal is reported; requests never automatically switch accounts.
+An explicit sign-in with another authorized account keeps the previous account in pig's core account store. Select or remove a named account with pig's shared `/accounts` picker or Web Provider accounts panel. Removing the active account does not choose a successor. A quota or authorization refusal is reported; requests never automatically switch accounts.
 
 ### Migrate an existing account store
 
-Stop other sessions and any older account extension first. Run `/antigravity.accounts migrate` (or the panel's **Import legacy accounts** action). It imports recognized inactive accounts once, retains the current `auth.json` credential and newer records, and leaves the old file unchanged as a backup. An old current credential may receive its confirmed account identity without replacing its tokens. Ambiguous identities are refused. If there is no active credential, choose one explicitly. Do not run the old extension against the backup after migration.
+Stop other sessions and any older account extension first. Run `/antigravity.accounts migrate` in an idle session, then open `/accounts`. It imports recognized inactive accounts once, retains the current `auth.json` credential and newer records, and leaves the old file unchanged as a backup. An old current credential may receive its confirmed account identity without replacing its tokens. Ambiguous identities are refused. If there is no active credential, choose one explicitly. Do not run the old extension against the backup after migration.
 
 Each account may be refused with a 429 at most 5 times a day (local time); after that nothing more is sent on it until the next day, and the turn ends with a message saying so, which is not sent to the model. Set the number in pig's own `~/.pig/agent/settings.json`:
 
@@ -54,7 +54,7 @@ Each account may be refused with a 429 at most 5 times a day (local time); after
 | **`generate_image` tool** | Generates an image and saves it under `.pig/generated-images/`, or a path inside the working directory. `referenceImages` sends up to four project-relative PNG, JPEG, WebP or GIF files (10 MB each) beside the prompt |
 | **`google_search` tool** | Google Search grounding through the signed-in account: a short evidence brief with sources |
 | **`read_url_content` tool** | Reads one public web page through Google's crawler and hands the model Markdown: the page's content without its navigation, with where it came from, how complete the copy is, and whether it looks like a login wall or an empty app shell. No JavaScript is run, PDFs are not read, private and local addresses are refused, and a long page is saved to a private temporary file. Needs PHP's `dom` extension (`apt install php-xml`, `dnf install php-xml`; Homebrew's and the official Docker image's PHP have it) and says so when it is missing |
-| **Web panel** | In `pig web` (🛰️ Antigravity in the header's ⋯ menu): the linked accounts, which one is active, when each token runs out, with explicit use, remove and legacy-import actions. The quota meters are in pig's Usage panel |
+| **Accounts** | pig's shared `/accounts` picker and Web Provider accounts panel manage the accounts and show their active state and expiry. The quota meters are in pig's Usage panel |
 
 ### Commands
 
@@ -62,7 +62,7 @@ Each account may be refused with a 429 at most 5 times a day (local time); after
 | --- | --- |
 | `/antigravity.usage` | Quota left in each pool, and when it resets (also under pig's `/usage` and the web Usage panel) |
 | `/antigravity.models [all]` | The models in the current catalog |
-| `/antigravity.accounts` | List, explicitly select or remove accounts; `migrate` imports the old store |
+| `/antigravity.accounts migrate` | Explicitly import the old store; use core `/accounts` for account management |
 | `/antigravity.refresh` | Ask the deployment for its catalog now |
 | `/antigravity.credits [on\|off]` | The account's Google One AI credit balance, and whether requests may spend it once a quota pool is empty. Off until you turn it on; kept as `useG1Credits` in pig's `settings.json` |
 | `/antigravity.search [--thinking] [--url <url>] <query>` | Google Search grounding |

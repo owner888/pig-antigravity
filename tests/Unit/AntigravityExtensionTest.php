@@ -397,14 +397,9 @@ final class AntigravityExtensionTest extends TestCase
         // Resold: `claude-sonnet-4-6` bare is still Anthropic's.
         $this->assertTrue(Models::isResold('antigravity'));
         $this->assertNotSame('antigravity', Models::get('claude-sonnet-4-6')?->provider);
-        // And the web UI's panel, which `/accounts` opens; it has no endpoints of its own now.
-        $panel = ExtensionApi::webPanel('antigravity.accounts');
-        $this->assertNotNull($panel);
-        $this->assertSame(['accounts', 'antigravity.accounts'], $panel->commands);
-        $this->assertSame('Antigravity 账号管理', $panel->titleFor('zh-CN'));
-        // In the header, under the plugin's name: "Accounts" is pig web's own accounts there.
-        $this->assertSame('header', $panel->placement);
-        $this->assertSame('Antigravity', $panel->labelFor('zh-CN'));
+        // The host's shared accounts panel is registered by HttpServer, not by this provider.
+        $this->assertTrue(ProviderRegistry::get('antigravity')->managedAccounts);
+        $this->assertNull(ExtensionApi::webPanel('antigravity.accounts'));
         ProviderRegistry::forget();
         ExtensionApi::forgetUsageSources();
         ExtensionApi::forgetWebPanels();

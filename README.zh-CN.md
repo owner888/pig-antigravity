@@ -33,11 +33,11 @@ pig install git:github.com/owner888/pig-antigravity
 pig --model antigravity/gemini-3.8-flash
 ```
 
-显式登录另一个已授权账号时，原账号保留在 pig 核心账号存储中。使用账号面板或 `/antigravity.accounts switch <email|id>`、`remove <email|id>` 选择或移除指定账号。删除当前账号不会自动选中其他账号。遇到限额或认证拒绝会报告错误，不在请求中自动切换账号。
+显式登录另一个已授权账号时，原账号保留在 pig 核心账号存储中。通过 pig 统一的终端 `/accounts` 选择器或 Web「模型账号」面板选择、移除指定账号。删除当前账号不会自动选中其他账号。遇到限额或认证拒绝会报告错误，不在请求中自动切换账号。
 
 ### 迁移已有账号存储
 
-先停止其他会话及旧账号扩展，再执行 `/antigravity.accounts migrate`（或面板的 **导入旧账号**）。该操作一次性导入已识别的非当前账号，保留当前 `auth.json` 凭据和已有更新记录，原文件作为备份不被修改。旧当前凭据可补充确认的账号身份，不替换 Token；存在歧义则拒绝导入。没有当前凭据时须显式选择账号。迁移后不要让旧扩展继续操作该备份。
+先停止其他会话及旧账号扩展，再在空闲会话执行 `/antigravity.accounts migrate`，随后打开 `/accounts`。该操作一次性导入已识别的非当前账号，保留当前 `auth.json` 凭据和已有更新记录，原文件作为备份不被修改。旧当前凭据可补充确认的账号身份，不替换 Token；存在歧义则拒绝导入。没有当前凭据时须显式选择账号。迁移后不要让旧扩展继续操作该备份。
 
 每个账号每天（按本地时间）最多被 429 拒绝 5 次；达到之后，当天不再用这个账号发出任何请求，这一轮会以一条提示结束，提示不会发给模型。次数在 pig 自己的 `~/.pig/agent/settings.json` 里设置：
 
@@ -54,7 +54,7 @@ pig --model antigravity/gemini-3.8-flash
 | **`generate_image` 工具** | 生成图片，保存到 `.pig/generated-images/`，或工作目录内的指定路径。`referenceImages` 可随提示词附上最多四张项目内的 PNG、JPEG、WebP 或 GIF 参考图（每张不超过 10 MB） |
 | **`google_search` 工具** | 通过已登录账号做 Google Search grounding：一份带来源的简短证据摘要 |
 | **`read_url_content` 工具** | 通过 Google 的爬虫读取一个公开网页，交给模型的是 Markdown：去掉导航的正文，附带来源、这份副本是否完整、是否像登录墙或空的应用外壳。不执行 JavaScript，不读 PDF，拒绝内网和本机地址，长页面另存为私有临时文件。需要 PHP 的 `dom` 扩展（`apt install php-xml`、`dnf install php-xml`；Homebrew 和官方 Docker 镜像的 PHP 自带），缺少时会提示安装 |
-| **Web 面板** | 在 `pig web` 里（顶栏 ⋯ 菜单的 🛰️ Antigravity）：已关联的账号、当前用哪个、各自 token 何时到期，可以显式启用、移除及导入旧账号。限额进度条在 pig 的「用量」面板 |
+| **模型账号** | pig 统一的终端 `/accounts` 选择器与 Web「模型账号」面板管理账号、显示当前使用状态和有效期。限额进度条在 pig 的「用量」面板 |
 
 ### 命令
 
@@ -62,7 +62,7 @@ pig --model antigravity/gemini-3.8-flash
 | --- | --- |
 | `/antigravity.usage` | 各限额池的剩余量和重置时间（pig 的 `/usage` 和 web「用量」面板里也有） |
 | `/antigravity.models [all]` | 当前目录里的模型 |
-| `/antigravity.accounts` | 列出、显式选择或移除账号；`migrate` 导入旧存储 |
+| `/antigravity.accounts migrate` | 显式导入旧存储；通过核心 `/accounts` 管理账号 |
 | `/antigravity.refresh` | 立即向后端询问模型目录 |
 | `/antigravity.credits [on\|off]` | 账号的 Google One AI 额度余额，以及限额池用完后请求是否可以动用它。默认关闭，由你打开；保存在 pig 的 `settings.json` 的 `useG1Credits` |
 | `/antigravity.search [--thinking] [--url <url>] <query>` | Google Search grounding |
