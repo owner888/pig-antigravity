@@ -203,11 +203,21 @@ final class AntigravityOauth implements OauthFlow
         // This flow always has a project — `project()` falls back to the account's own default
         // id rather than failing — so a stored credential without one was written by something else, and
         // guessing which project it meant is not something to do with somebody's quota.
-        return $this->renew(
+        $renewed = $this->renew(
             $credentials->refresh,
             $credentials->projectId ?? throw new OauthError(
                 'The stored Antigravity credentials have no Cloud project id, so there is nothing to spend the token against.',
             ),
+        );
+
+        // Refresh renews the same sign-in; it must not discard the identity supplied at login.
+        return new OauthCredentials(
+            $renewed->refresh,
+            $renewed->access,
+            $renewed->expires,
+            projectId: $renewed->projectId,
+            email: $credentials->email,
+            accountId: $credentials->accountId ?? self::accountId($credentials->email),
         );
     }
 
@@ -283,7 +293,16 @@ final class AntigravityOauth implements OauthFlow
             $tokens['expires'],
             projectId: $this->project($tokens['access'], $onProgress, $email),
             email: $email,
+            accountId: self::accountId($email),
         );
+    }
+
+    /** The identity used by the existing account store; no identity is inferred from a token. */
+    public static function accountId(?string $email): ?string
+    {
+        $id = $email === null ? '' : mb_strtolower(trim($email));
+
+        return $id === '' ? null : $id;
     }
 
     /**

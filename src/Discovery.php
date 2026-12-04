@@ -498,6 +498,7 @@ final class Discovery
         ?HttpTransport $http = null,
         ?array $endpoints = null,
         ?string $refreshToken = null,
+        ?string $accountIdentity = null,
     ): array {
         $checkedAt = self::hydrate($stored);
         $current = self::current();
@@ -510,7 +511,11 @@ final class Discovery
             return $current['models'];
         }
 
-        $credentialKey = self::credentialKey($apiKey, $refreshToken);
+        // Core account management exposes a stable identity, not a refresh token. Give that
+        // cache key its own domain; legacy cache files are refreshed once when the source changes.
+        $credentialKey = $accountIdentity === null
+            ? self::credentialKey($apiKey, $refreshToken)
+            : hash('sha256', json_encode(['account', AntigravityOauth::accountId($accountIdentity), self::parseApiKey($apiKey)['projectId']], JSON_THROW_ON_ERROR));
         $sameSource = $stored->schemaVersion === self::CATALOG_SCHEMA_VERSION && $stored->credentialKey === $credentialKey;
         $now = Timestamp::nowMs();
 

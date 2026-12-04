@@ -6,8 +6,8 @@ namespace PigAntigravity;
 
 /**
  * The web UI's accounts panel, as blocks for `ExtensionApi::registerWebPanel()`: the sign-ins
- * `antigravity-accounts.json` keeps — which one is live, when each token runs out — with a button
- * to use, remove or rotate them. The quota pools are not drawn here: they are pig's web Usage panel
+ * core keeps — which one is live, when each token runs out — with explicit use, remove and
+ * legacy-import actions. The quota pools are not drawn here: they are pig's web Usage panel
  * (`registerUsage()`, `QuotaClient::usageReport()`), drawn as every plan's are.
  *
  * It used to be written into the page (`accounts.js`, its strings in the page's `i18n.js`); the
@@ -28,34 +28,30 @@ final class AccountsPanel
 
     private const array STRINGS = [
         'en' => [
-            'rotate' => 'Rotate',
-            'rotate_title' => 'Switch to the next account',
+            'migrate' => 'Import legacy accounts',
+            'migrate_confirm' => 'Stop other sessions and the old account extension before importing. The original file will be retained. Continue?',
             'no_accounts' => 'No Antigravity accounts. Run /login antigravity in the terminal.',
             'active' => 'active',
             'use' => 'Use',
             'remove' => 'Remove',
             'remove_title' => 'Forget this account',
-            'remove_confirm' => 'Forget {email}? Its tokens are removed from this machine.',
+            'remove_confirm' => 'Forget {email} from pig? Any legacy backup is retained.',
             'token_expired' => 'token expired',
             'token_left_m' => 'token {m}m left',
             'token_left_h' => 'token {h}h left',
-            'no_such_account' => "No account called '{id}'.",
-            'nothing_to_rotate' => 'Only one Antigravity account; nothing to rotate to.',
         ],
         'zh-CN' => [
-            'rotate' => '轮换',
-            'rotate_title' => '切换到下一个可用账号',
+            'migrate' => '导入旧账号',
+            'migrate_confirm' => '请先停止其他会话和旧账号扩展。原始账号文件将保留，继续导入吗？',
             'no_accounts' => '暂无 Antigravity 账号。请在终端执行 /login antigravity。',
             'active' => '使用中',
             'use' => '启用',
             'remove' => '移除',
             'remove_title' => '从本机移除此账号',
-            'remove_confirm' => '确定要移除账号 {email} 吗？其登录凭据将从本机移除。',
+            'remove_confirm' => '确定从 pig 移除账号 {email} 吗？旧文件备份将保留。',
             'token_expired' => '令牌已过期',
             'token_left_m' => '令牌剩余 {m} 分钟',
             'token_left_h' => '令牌剩余 {h} 小时',
-            'no_such_account' => '没有名为 {id} 的账号。',
-            'nothing_to_rotate' => '只有一个 Antigravity 账号，无可轮换。',
         ],
     ];
 
@@ -73,7 +69,7 @@ final class AccountsPanel
     }
 
     /**
-     * The accounts and the rotate button.
+     * The accounts and the explicit legacy import action.
      *
      * @param list<array{id: string, email: string, projectId: ?string, expires: ?int, active: bool}> $rows
      * @param list<string> $problems what the store could not read
@@ -84,11 +80,9 @@ final class AccountsPanel
         $nowMs ??= (int) (microtime(true) * 1000);
         $blocks = [];
 
-        if (count($rows) > 1) {
-            $blocks[] = ['type' => 'actions', 'actions' => [
-                ['label' => self::say($locale, 'rotate'), 'action' => 'rotate', 'title' => self::say($locale, 'rotate_title')],
-            ]];
-        }
+        $blocks[] = ['type' => 'actions', 'actions' => [
+            ['label' => self::say($locale, 'migrate'), 'action' => 'migrate', 'confirm' => self::say($locale, 'migrate_confirm')],
+        ]];
 
         $blocks[] = [
             'type' => 'list',

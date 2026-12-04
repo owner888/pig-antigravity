@@ -9,7 +9,7 @@ this says how it is worked on. Keep this file under 100 lines.
 - **Upstream is pi-antigravity, file by file.** `Grouping` is `models/grouping.ts`, `Discovery`
   is `models/discovery.ts` plus the catalog half of `client/client.ts`, `Routing` is
   `models/models.ts`, `AntigravityApi` is the request loop and error wording of
-  `stream/stream.ts`, `Accounts` is `auth/accounts.ts`, `GoogleSearch` is `search/search.ts`,
+  `stream/stream.ts`, `Accounts` only decodes the old `auth/accounts.ts` store, `GoogleSearch` is `search/search.ts`,
   `ImageGenerator` is `image/image.ts`, `QuotaClient` is `usage/usage.ts`, `Credits` is
   `utils/credits.ts`, `Enterprise` is `client/enterprise.ts`, `Redaction` is
   `utils/security.ts`, `WebFetch/` is `web-fetch/` (`PublicUrl` is `utils/address.ts`, `Text` is
@@ -38,10 +38,11 @@ this says how it is worked on. Keep this file under 100 lines.
   for a 429 only, so a 502/503 keeps its number and is still retried.
 - **Where the wording is not upstream's on purpose**: a 403 for a suspended account ("disabled
   in this account for violation of Terms of Service") says to appeal, not to re-login.
-- **A 429 is handled as upstream handles it**, everywhere: the other endpoint, a sibling tier,
-  the next model, the next account at a quota wall, and the capacity backoff ladder
-  (`AntigravityApi::capacityBackoffMs()`). From 0.14.2 to 0.15 pig stopped at the first 429
-  instead; the developer asked for upstream's behaviour back. Port upstream's 429 paths as they are.
+- **Account management belongs to core**, through registration of `Provider(managedAccounts: true)` and its
+  scoped capability. The old file is a read-only migration source, never a live credential store.
+  Select or remove a named account only from a user command or authorized panel action. A quota
+  or authorization refusal does not switch accounts. Keep the existing same-account capacity
+  handling distinct from account management.
 - **On top of that, a daily limit of 429s per account** (`DailyRateLimits`, pig's own, default 5,
   `antigravity.daily429Limit`): every client is `new DailyLimitedTransport(new HttpClient(…))`
   and typed `HttpTransport` (`DailyLimitsTest` checks), and a `catch (Throwable)` that passes a

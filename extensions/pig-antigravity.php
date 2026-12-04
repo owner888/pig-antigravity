@@ -9,7 +9,7 @@ declare(strict_types=1);
  * (`Rahularya01/pi-antigravity`); pig did the same move, first as a bundled extension and then as
  * this package. Nothing about this provider is in pig: the protocol (`AntigravityApi`), the
  * sign-in (`AntigravityOauth`), the model routing (`Routing`), the model table (`Models`), the
- * several-accounts store (`Accounts`), the catalogue pi keeps on disk (`Catalog`), quota
+ * legacy account decoder (`Accounts`), the catalogue pi keeps on disk (`Catalog`), quota
  * (`QuotaClient`) and image generation (`ImageGenerator`) all live in `src/` and reach the
  * core through `ExtensionApi::registerProvider()` and the hooks below.
  *
@@ -20,12 +20,9 @@ declare(strict_types=1);
  *   codemode's `$models->generateImages()` reaches them like any image model), and the sign-in in
  *   `/login`'s list. Install the extension and `--model antigravity/gemini-3.8-flash` works; remove
  *   it and the name means nothing.
- * - **`Auth::useSecondStore()`** is where `antigravity-accounts.json` meets `auth.json`: the
- *   session reads the active account when `auth.json` has none, and tells the store about a
- *   renewal so the extension's copy of a token does not go stale.
- * - **The 429 failover** is the protocol's own, as pi-antigravity has it: a quota wall on one
- *   account is answered inside the request by switching to the next stored account and sending
- *   again (`AntigravityApi`'s `$failover`, below).
+ * - **`managedAccounts: true`** returns the provider-scoped core account capability from
+ *   registration. The old file is read only on an explicit migration; account selection is
+ *   separate from the request loop, which never switches accounts on a refusal.
  * - **`registerWebPanel()`** is the web UI's accounts panel (`AccountsPanel`), which used to be
  *   written into the page: the extension describes it, the page opens it from the header's ⋯
  *   menu, and `/accounts` opens it. The quota pools are pig's Usage panel (`registerUsage()`).
@@ -53,11 +50,12 @@ use Pig\Ai\TextContent;
 use Pig\Ai\Utils\Oauth\OauthCredentials;
 use Pig\Async\AbortSignal;
 use Pig\Async\Async;
-use Pig\CodingAgent\Auth;
+use Pig\CodingAgent\Extensions\ExtensionCommandContext;
 use Pig\CodingAgent\Extensions\ToolDefinition;
 use Pig\CodingAgent\Extensions\ExtensionApi;
 use Pig\CodingAgent\Extensions\ExtensionContext;
 use Pig\CodingAgent\Logger;
+use Pig\CodingAgent\ModelRegistry;
 use Pig\CodingAgent\Usage\UsageReport;
 use PigAntigravity\Accounts;
 use PigAntigravity\AccountsPanel;
@@ -100,23 +98,7 @@ spl_autoload_register(static function (string $class): void {
 });
 
 return function (ExtensionApi $pig): void {
-    $auth = $pig->auth() ?? Auth::discover();
-    $accounts = Accounts::beside($auth->path());
-
-    /**
-     * pi-antigravity's `syncCurrentAuth()`, run first wherever the accounts are listed or chosen, as
-     * upstream's are: `/login antigravity` writes `auth.json` only, and this files that sign-in in
-     * the store. `auth.json` is read again for the page's server, which outlives a terminal's sign-in.
-     */
-    $sync = static function () use ($auth, $accounts): void {
-        $auth->reload();
-        $accounts->syncCurrentAuth($auth->kind(Models::PROVIDER) === 'oauth' ? $auth->credentials(Models::PROVIDER) : null);
-    };
-
-    // Every request to Google is counted against its account's daily limit of 429s by the id it is
-    // filed under in the store, so a token renewed every hour does not start the count afresh.
-    DailyRateLimits::useAccounts(static fn (string $token): ?string => $accounts->idOfAccess($token));
-
+    $accounts = null;
     $http = new DailyLimitedTransport(new HttpClient());
 
     /**
@@ -125,11 +107,11 @@ return function (ExtensionApi $pig): void {
      *
      * @return array{0: string, 1: string}
      */
-    $antigravityClient = static function () use ($auth): array {
+    $antigravityClient = static function () use ($pig): array {
         $id = getenv('ANTIGRAVITY_CLIENT_ID');
         $secret = getenv('ANTIGRAVITY_CLIENT_SECRET');
-        $setting = static function (string $key) use ($auth): ?string {
-            $value = $auth->settings()?->get($key);
+        $setting = static function (string $key) use ($pig): ?string {
+            $value = $pig->getSettings()?->get($key);
 
             return is_string($value) && $value !== '' ? $value : null;
         };
@@ -142,48 +124,6 @@ return function (ExtensionApi $pig): void {
 
     // ---- the provider -------------------------------------------------------------------
 
-    /**
-     * pi-antigravity's `failoverToNextAccount(triedAccessTokens)`, at a quota wall: the stored
-     * accounts in the order they were added (`Accounts::sortedIds()`) whose access token has not
-     * been tried, each renewed first when due (`ensureFresh()`) — "Skip accounts whose refresh
-     * token is no longer valid" — and the first that is left made the active one in both files;
-     * its api key, or null when none is.
-     *
-     * `$ensureFresh` and `$activate` are made further down, with the OAuth client; the request only
-     * comes long after.
-     *
-     * @param list<string> $tried
-     */
-    $failover = static function (array $tried) use ($auth, $accounts, $sync, &$ensureFresh, &$activate): ?string {
-        $sync();
-
-        foreach ($accounts->sortedIds() as $id) {
-            // Nor one that had today's limit of 429s (`DailyRateLimits`), pig's own.
-            if (in_array($accounts->accessOf($id), $tried, true) || DailyRateLimits::exceeded($id)) {
-                continue;
-            }
-
-            try {
-                $fresh = $ensureFresh($id);
-            } catch (\Throwable) {
-                // Upstream's: "Skip accounts whose refresh token is no longer valid."
-                continue;
-            }
-
-            if ($fresh === null || $accounts->accessOf($fresh) === '' || in_array($accounts->accessOf($fresh), $tried, true)) {
-                continue;
-            }
-
-            if ($activate($fresh) === null) {
-                continue;
-            }
-
-            return $auth->apiKey(Models::PROVIDER);
-        }
-
-        return null;
-    };
-
     // Resold: `claude-sonnet-5-5` is Anthropic's id, and a bare `--model sonnet` has to keep
     // meaning Anthropic's — see `Models::RESOLD` in the core for the rule this joins.
     /**
@@ -193,29 +133,32 @@ return function (ExtensionApi $pig): void {
      *
      * @return list<array<string, mixed>> the models now current
      */
-    $refreshCatalog = static function (bool $force, ?string $apiKey = null, ?AbortSignal $signal = null, ?string $refreshToken = null) use ($auth): array {
-        if ($auth->path() === null) {
+    $refreshCatalog = static function (bool $force, ?string $apiKey, ?AbortSignal $signal = null, ?string $accountIdentity = null) use (&$accounts): array {
+        if ($accounts === null || !$accounts->persistent()) {
             return Discovery::current()['models'];
+        }
+        if ($accountIdentity === null && $apiKey !== null) {
+            [$token] = AntigravityApi::credentials($apiKey);
+            $accountIdentity = $accounts->identityForAccess($token);
         }
 
         return Discovery::refresh(
             Catalog::discover(),
-            // pi's `modelNetworkEnabled` is `process.env.PI_OFFLINE === undefined`.
             getenv('PIG_OFFLINE') === false,
-            $apiKey ?? $auth->apiKey(Models::PROVIDER),
+            $apiKey,
             $force,
             $signal,
             static fn (array $entry) => Discovery::persist(Catalog::storePath(), $entry),
-            // Which account the stored catalog has to be for; the key alone changes every hour.
-            refreshToken: $refreshToken ?? $auth->credentials(Models::PROVIDER)?->refresh,
+            accountIdentity: $accountIdentity,
         );
     };
 
-    /** The same, unforced and in the background: what upstream does with `void modelRuntime.refresh()`. */
-    $refreshInBackground = static function (?OauthCredentials $signedIn = null) use ($refreshCatalog): void {
-        Async::spawn(static function () use ($refreshCatalog, $signedIn): void {
+    /** Resolve the current runtime key, or the credential the provider's own sign-in just returned. */
+    $refreshInBackground = static function (Closure $credential) use ($refreshCatalog): void {
+        Async::spawn(static function () use ($refreshCatalog, $credential): void {
             try {
-                $refreshCatalog(false, $signedIn === null ? null : AntigravityOauth::keyFor($signedIn), null, $signedIn?->refresh);
+                [$key, $identity] = $credential();
+                $refreshCatalog(false, $key, null, $identity);
             } catch (Throwable $error) {
                 Logger::warning('Antigravity model catalog refresh failed: ' . AntigravityApi::redactSecrets($error->getMessage()));
             }
@@ -226,24 +169,28 @@ return function (ExtensionApi $pig): void {
     // account's key, which `auth.json` does not hold yet when the flow returns.
     $oauth = new LazyAntigravityOauth(
         $antigravityClient,
-        static fn (OauthCredentials $credentials) => $refreshInBackground($credentials),
+        static fn (OauthCredentials $credentials) => $refreshInBackground(static fn (): array => [AntigravityOauth::keyFor($credentials), $credentials->accountId]),
     );
 
-    $pig->registerProvider(new Provider(
+    $accounts = $pig->registerProvider(new Provider(
         id: Models::PROVIDER,
         name: 'Antigravity (Gemini 3, Claude, GPT-OSS)',
         models: Models::fallback(),
-        api: new AntigravityApi(failover: $failover),
+        api: new AntigravityApi(),
         oauth: $oauth,
         resold: true,
         images: ImageGenerator::models(),
         imageApi: new ImageGenerator(),
-    ));
+        managedAccounts: true,
+    )) ?? throw new RuntimeException('Antigravity requires core-managed accounts.');
+
+    // Preserve the existing per-account limit attribution without handing a token store to the extension.
+    DailyRateLimits::useAccounts(static fn (string $token): ?string => AntigravityOauth::accountId($accounts->identityForAccess($token)));
 
     // And then the catalog on disk — pig's own store, which `Discovery` keeps, or pi's — which is a
     // newer reading of the same endpoint the fallback was printed from, so it replaces the
     // fallback (`hydrateAntigravityCatalog()`). Not with `--no-session`.
-    if ($auth->path() !== null) {
+    if ($accounts->persistent()) {
         $catalog = Catalog::discover();
         Discovery::hydrate($catalog);
 
@@ -257,101 +204,25 @@ return function (ExtensionApi $pig): void {
     // "so the next headless process hydrates Gemini 4 from the persisted store".
     $pig->on('session_start', static function (mixed $event, ExtensionContext $ctx) use ($refreshInBackground, $refreshCatalog): void {
         if ($ctx->hasUi) {
-            $refreshInBackground();
+            $refreshInBackground(static fn (): array => [$ctx->modelRegistry->getProviderAuth(Models::PROVIDER)?->auth->apiKey, null]);
 
             return;
         }
 
         try {
-            $refreshCatalog(false);
+            $refreshCatalog(false, $ctx->modelRegistry->getProviderAuth(Models::PROVIDER)?->auth->apiKey);
         } catch (Throwable $error) {
             // "Last-known-good catalog stays in place. Forced refreshes still report via the command."
             Logger::warning('Antigravity model catalog refresh failed: ' . AntigravityApi::redactSecrets($error->getMessage()));
         }
     });
 
-    // ---- the second place the credentials live ------------------------------------------
-
-    $auth->useSecondStore(
-        Models::PROVIDER,
-        static fn (): ?OauthCredentials => $accounts->active(),
-        static function (OauthCredentials $previous, OauthCredentials $next) use ($accounts): void {
-            $accounts->renewed($previous, $next);
-        },
-    );
-
-    /**
-     * pi-antigravity's `ensureFresh()`: an account about to become the active one has its token
-     * renewed first when it is due, so the renewal happens at the switch and not at the next
-     * request — and a renewal that fails leaves the switch unmade.
-     */
-    $ensureFresh = static fn (string $id): ?string => $accounts->ensureFresh(
-        $id,
-        static fn (OauthCredentials $credentials): OauthCredentials => $oauth->refresh($credentials),
-    );
-
-    /** Make one stored account the active one, in both files at once. */
-    $activate = static function (string $id) use ($auth, $accounts, $ensureFresh): ?OauthCredentials {
-        $id = $ensureFresh($id);
-
-        if ($id === null) {
-            return null;
-        }
-
-        $accounts->activate($id);
-        $active = $accounts->active();
-
-        if ($active !== null) {
-            $auth->setCredentials(Models::PROVIDER, $active);
-        }
-
-        return $active;
-    };
-
-    /** The next account round-robin, in both files. */
-    $rotate = static function () use ($accounts, $activate): ?OauthCredentials {
-        $next = $accounts->nextId();
-
-        return $next === null ? null : $activate($next);
-    };
-
-    /** Forget one; if it was the active one, whichever is left becomes active — or nothing is. */
-    $remove = static function (string $id) use ($auth, $accounts, $ensureFresh): bool {
-        if (!isset($accounts->accounts()[$id])) {
-            return false;
-        }
-
-        // Upstream's `removeAccount()`: the account that takes over is made fresh first, and a
-        // renewal that fails leaves the removal unmade.
-        $successor = $accounts->successorOf($id);
-
-        if ($successor !== null) {
-            $ensureFresh($successor);
-        }
-
-        $accounts->remove($id);
-        $active = $accounts->active();
-
-        if ($active !== null) {
-            $auth->setCredentials(Models::PROVIDER, $active);
-        } else {
-            $auth->remove(Models::PROVIDER);
-        }
-
-        return true;
-    };
-
-    /** An account by index (1-based) or by email or id. */
+    /** An explicitly named account; no implicit successor or request-time rotation. */
     $find = static function (string $target) use ($accounts): ?string {
-        $all = $accounts->accounts();
-
-        if (is_numeric($target)) {
-            return array_keys($all)[(int) $target - 1] ?? null;
-        }
-
-        foreach ($all as $id => $acc) {
-            if ($id === $target || ($acc['email'] ?? null) === $target) {
-                return (string) $id;
+        $all = $accounts->list();
+        foreach ($all as $row) {
+            if ($row['id'] === $target || $row['label'] === $target) {
+                return $row['id'];
             }
         }
 
@@ -360,17 +231,12 @@ return function (ExtensionApi $pig): void {
 
     // ---- what every command needs ------------------------------------------------------
 
-    $getAuthAndToken = static function () use ($auth): ?array {
-        // `freshCredentials()`, not `credentials()`: the stored access token lives an hour, and
-        // reading it raw answered 401 on every command from the second hour on.
-        $cred = $auth->freshCredentials(Models::PROVIDER);
+    $getAuthAndToken = static function (ModelRegistry $registry): ?array {
+        // The current runtime resolves and refreshes its own provider credential. Ordinary
+        // requests need only the resolved key, not the OAuth refresh token or mutable Auth.
+        $key = $registry->getProviderAuth(Models::PROVIDER)?->auth->apiKey;
 
-        if ($cred === null) {
-            return null;
-        }
-
-        // pi-antigravity's `getApiKey()`: the credential's project, else the account's default id.
-        return [$auth, $cred->access, $cred->projectId ?? AntigravityOauth::defaultProjectId($cred->email ?? 'antigravity-default'), $cred];
+        return $key === null ? null : AntigravityApi::credentials($key);
     };
 
     /**
@@ -382,14 +248,14 @@ return function (ExtensionApi $pig): void {
      * @return array{0: AssistantImages, 1: list<string>} the answer and the paths written
      * @throws RuntimeException with the answer's own error when there is no image
      */
-    $generateAndSave = static function (string $prompt, string $ratio, string $model, ?string $targetPath, string $cwd, ?AbortSignal $signal, array $references = []) use ($getAuthAndToken): array {
-        $authData = $getAuthAndToken();
+    $generateAndSave = static function (ModelRegistry $registry, string $prompt, string $ratio, string $model, ?string $targetPath, string $cwd, ?AbortSignal $signal, array $references = []) use ($getAuthAndToken): array {
+        $authData = $getAuthAndToken($registry);
 
         if ($authData === null) {
             throw new RuntimeException('No Antigravity credentials. Run /login antigravity first.');
         }
 
-        [, $token, $projectId] = $authData;
+        [$token, $projectId] = $authData;
         $id = trim($model) !== '' ? trim($model) : ImageGenerator::DEFAULT_MODEL;
         $imageModel = \Pig\Ai\Models::findOfType(ModelType::Image, Models::PROVIDER, $id) ?? ImageGenerator::model($id);
         \assert($imageModel instanceof \Pig\Ai\ImageModel);
@@ -421,22 +287,16 @@ return function (ExtensionApi $pig): void {
     // ---- the web UI's accounts panel ----------------------------------------------------
 
     /** The accounts as the panel lists them. */
-    $payload = static function () use ($accounts, $sync): array {
-        $sync();
-        $rows = [];
+    $payload = static function () use ($accounts): array {
+        try {
+            $rows = array_map(static fn (array $row): array => [...$row, 'email' => $row['label']], $accounts->list());
 
-        foreach ($accounts->accounts() as $id => $entry) {
-            $rows[] = [
-                'id' => (string) $id,
-                'email' => is_string($entry['email'] ?? null) ? $entry['email'] : (string) $id,
-                'projectId' => is_string($entry['projectId'] ?? null) ? $entry['projectId'] : null,
-                'expires' => is_int($entry['expires'] ?? null) ? $entry['expires'] : null,
-                'active' => (string) $id === $accounts->activeId(),
-            ];
+            return ['accounts' => $rows, 'problems' => []];
+        } catch (Throwable $error) {
+            return ['accounts' => [], 'problems' => [AntigravityApi::redactSecrets($error->getMessage())]];
         }
-
-        return ['accounts' => $rows, 'problems' => $accounts->problems()];
     };
+    $import = static fn (): int => $accounts->importLegacy(Accounts::decodeForImport(...), AntigravityOauth::accountId(...));
 
     $pig->registerWebPanel(
         AccountsPanel::ID,
@@ -446,20 +306,18 @@ return function (ExtensionApi $pig): void {
 
             return AccountsPanel::blocks($state['accounts'], $state['problems'], $request['locale']);
         },
-        static function (string $action, array $args, array $request) use ($activate, $remove, $rotate, $sync): ?string {
-            $sync();
+        static function (string $action, array $args, array $request) use ($accounts, $import): ?string {
             $id = is_string($args['id'] ?? null) ? $args['id'] : '';
-            $noSuch = AccountsPanel::say($request['locale'], 'no_such_account', ['id' => $id]);
-
             try {
-                return match ($action) {
-                    'activate' => $activate($id) !== null ? null : $noSuch,
-                    'remove' => $remove($id) ? null : $noSuch,
-                    'rotate' => $rotate() !== null ? null : AccountsPanel::say($request['locale'], 'nothing_to_rotate'),
-                    default => "No action '{$action}'.",
+                match ($action) {
+                    'activate' => $accounts->select($id),
+                    'remove' => $accounts->remove($id),
+                    'migrate' => $import(),
+                    default => throw new RuntimeException('Unknown account action.'),
                 };
+
+                return null;
             } catch (Throwable $error) {
-                // A switch renews the account's token, and that can fail: said, not thrown at the page.
                 return AntigravityApi::redactSecrets($error->getMessage());
             }
         },
@@ -476,14 +334,14 @@ return function (ExtensionApi $pig): void {
     $pig->registerCommand(
         'antigravity.usage',
         static function (string $args, ExtensionContext $ctx) use ($getAuthAndToken, $emit): void {
-            $authData = $getAuthAndToken();
+            $authData = $getAuthAndToken($ctx->modelRegistry);
             if ($authData === null) {
                 $emit($ctx, 'No Antigravity credentials. Run /login antigravity first.', 'warning');
 
                 return;
             }
 
-            [, $token, $projectId] = $authData;
+            [$token, $projectId] = $authData;
             $emit($ctx, 'Fetching Antigravity usage…', 'info');
 
             try {
@@ -517,14 +375,14 @@ return function (ExtensionApi $pig): void {
     $pig->registerUsage(
         'antigravity',
         'Antigravity',
-        static function () use ($getAuthAndToken): UsageReport {
-            $authData = $getAuthAndToken();
+        static function (ModelRegistry $registry) use ($getAuthAndToken): UsageReport {
+            $authData = $getAuthAndToken($registry);
 
             if ($authData === null) {
                 return UsageReport::note('No Antigravity credentials. Run /login antigravity first.');
             }
 
-            [, $token, $projectId] = $authData;
+            [$token, $projectId] = $authData;
 
             return QuotaClient::usageReport((new QuotaClient())->fetchUsage($token, $projectId));
         },
@@ -533,14 +391,14 @@ return function (ExtensionApi $pig): void {
     $pig->registerCommand(
         'antigravity.models',
         static function (string $args, ExtensionContext $ctx) use ($getAuthAndToken, $emit): void {
-            $authData = $getAuthAndToken();
+            $authData = $getAuthAndToken($ctx->modelRegistry);
             if ($authData === null) {
                 $emit($ctx, 'No Antigravity credentials. Run /login antigravity first.', 'warning');
 
                 return;
             }
 
-            [, $token, $projectId] = $authData;
+            [$token, $projectId] = $authData;
 
             try {
                 $usage = (new QuotaClient())->fetchUsage($token, $projectId);
@@ -554,68 +412,43 @@ return function (ExtensionApi $pig): void {
 
     $pig->registerCommand(
         'antigravity.accounts',
-        static function (string $args, ExtensionContext $ctx) use ($accounts, $emit, $activate, $remove, $rotate, $find, $sync): void {
-            $sync();
+        static function (string $args, ExtensionContext $ctx) use ($accounts, $emit, $find, $import): void {
+            if (!$ctx instanceof ExtensionCommandContext || !$ctx->isIdle()) {
+                $emit($ctx, 'Account operations require an idle user command.', 'warning');
+
+                return;
+            }
             $trimmed = trim($args);
-
-            if ($trimmed === 'rotate') {
-                try {
-                    $next = $rotate();
-                } catch (Throwable $error) {
-                    $emit($ctx, 'Antigravity account not rotated: ' . AntigravityApi::redactSecrets($error->getMessage()), 'error');
+            try {
+                if ($trimmed === 'migrate') {
+                    $added = $import();
+                    $emit($ctx, "Imported {$added} legacy accounts. Original file retained; select an account explicitly if needed.");
 
                     return;
                 }
-
-                $emit($ctx, $next !== null ? 'Rotated Antigravity account to: ' . ($next->email ?? 'next') : 'Only one Antigravity account available; cannot rotate.', $next !== null ? 'info' : 'warning');
-
-                return;
-            }
-
-            foreach (['switch ' => $activate, 'remove ' => $remove] as $verb => $action) {
-                if (!str_starts_with($trimmed, $verb)) {
-                    continue;
-                }
-
-                $target = trim(substr($trimmed, strlen($verb)));
-                $id = $find($target);
-
-                if ($id === null) {
-                    $emit($ctx, "Account '{$target}' not found.", 'error');
-
-                    return;
-                }
-
-                try {
+                foreach (['switch ' => $accounts->select(...), 'remove ' => $accounts->remove(...)] as $verb => $action) {
+                    if (!str_starts_with($trimmed, $verb)) {
+                        continue;
+                    }
+                    $target = trim(substr($trimmed, strlen($verb)));
+                    $id = $find($target);
+                    if ($id === null) {
+                        throw new RuntimeException('Account not found.');
+                    }
                     $action($id);
-                } catch (Throwable $error) {
-                    $emit($ctx, 'Antigravity account not ' . ($verb === 'switch ' ? 'switched: ' : 'removed: ') . AntigravityApi::redactSecrets($error->getMessage()), 'error');
+                    $emit($ctx, $verb === 'switch ' ? 'Account selected.' : 'Account removed.');
 
                     return;
                 }
-
-                $emit($ctx, ($verb === 'switch ' ? 'Active Antigravity account: ' : 'Antigravity account removed: ') . $id, 'info');
-
-                return;
+                $lines = [];
+                foreach ($accounts->list() as $row) {
+                    $lines[] = ($row['active'] ? '* ' : '  ') . $row['label'];
+                }
+                $emit($ctx, ($lines === [] ? 'No core-managed Antigravity accounts.' : implode("\n", $lines))
+                    . "\nUse /login antigravity, /antigravity.accounts migrate, switch <email|id>, or remove <email|id>.");
+            } catch (Throwable $error) {
+                $emit($ctx, AntigravityApi::redactSecrets($error->getMessage()), 'error');
             }
-
-            $all = $accounts->accounts();
-
-            if ($all === []) {
-                $emit($ctx, 'No linked Antigravity accounts. Run /login antigravity to add one.', 'warning');
-
-                return;
-            }
-
-            $active = $accounts->activeId();
-            $lines = [];
-            $i = 1;
-
-            foreach ($all as $id => $acc) {
-                $lines[] = ((string) $id === $active ? '* ' : '  ') . $i++ . '. ' . ($acc['email'] ?? $id);
-            }
-
-            $emit($ctx, implode("\n", $lines) . "\n\nUse /antigravity.accounts rotate, /antigravity.accounts switch <index|email> or /antigravity.accounts remove <index|email>.", 'info');
         },
         'List, switch, or remove linked Antigravity Google accounts',
     );
@@ -623,17 +456,16 @@ return function (ExtensionApi $pig): void {
     $pig->registerCommand(
         'antigravity.doctor',
         static function (string $args, ExtensionContext $ctx) use ($getAuthAndToken, $accounts, $emit): void {
-            $authData = $getAuthAndToken();
-            $tokenStatus = 'none';
-            $projectId = 'none';
+            $authData = $getAuthAndToken($ctx->modelRegistry);
+            $rows = $accounts->list();
+            $active = array_values(array_filter($rows, static fn (array $row): bool => $row['active']))[0] ?? null;
+            $tokenStatus = $authData === null ? 'none' : 'configured';
+            $projectId = $authData[1] ?? 'none';
 
-            if ($authData !== null) {
-                [, , $projectId, $cred] = $authData;
-                $remSec = (int) (($cred->expires - (int) (microtime(true) * 1000)) / 1000);
+            if ($authData !== null && $active !== null) {
+                $remSec = (int) (($active['expires'] - (int) (microtime(true) * 1000)) / 1000);
                 $tokenStatus = $remSec > 0 ? "valid ({$remSec}s remaining)" : 'expired';
             }
-
-            $active = $accounts->active();
             $noExtraTools = (getenv('ANTIGRAVITY_NO_EXTRA_TOOLS') ?: getenv('NOAGY_NO_EXTRA_TOOLS')) === '1';
             $noSearchTool = $noExtraTools || (getenv('ANTIGRAVITY_NO_SEARCH_TOOL') ?: getenv('NOAGY_NO_SEARCH_TOOL')) === '1';
             $noImageTool = $noExtraTools || (getenv('ANTIGRAVITY_NO_IMAGE_TOOL') ?: getenv('NOAGY_NO_IMAGE_TOOL')) === '1';
@@ -644,8 +476,8 @@ return function (ExtensionApi $pig): void {
                 'Antigravity doctor',
                 'provider=' . Models::PROVIDER,
                 'endpoint=' . QuotaClient::DEFAULT_ENDPOINT,
-                'activeAccount=' . ($active?->email ?? ($active !== null ? 'authenticated' : 'none')),
-                'linkedAccounts=' . count($accounts->accounts()),
+                'activeAccount=' . ($active['label'] ?? ($authData !== null ? 'authenticated' : 'none')),
+                'linkedAccounts=' . count($rows),
                 'projectId=' . $projectId,
                 'tokenStatus=' . $tokenStatus,
                 'aiCreditOverages=' . (Credits::enabled() ? 'enabled' : 'disabled'),
@@ -660,7 +492,7 @@ return function (ExtensionApi $pig): void {
 
     $pig->registerCommand(
         'antigravity.credits',
-        static function (string $args, ExtensionContext $ctx) use ($auth, $getAuthAndToken, $emit): void {
+        static function (string $args, ExtensionContext $ctx) use ($pig, $getAuthAndToken, $emit): void {
             $mode = strtolower(trim($args));
 
             try {
@@ -669,7 +501,7 @@ return function (ExtensionApi $pig): void {
                 if ($turnOn || in_array($mode, ['off', 'disable', 'false', '0'], true)) {
                     // The session's own settings where there are some, so its next save keeps the
                     // choice; the person's file read afresh where there are none.
-                    $settings = $auth->settings() ?? \Pig\CodingAgent\Settings::load($ctx->cwd);
+                    $settings = $pig->getSettings() ?? \Pig\CodingAgent\Settings::load($ctx->cwd);
                     Credits::set($settings, $turnOn);
                     $emit($ctx, $turnOn
                         ? "Antigravity AI credit overages: ENABLED.\nRequests will supply enabledCreditTypes: ['GOOGLE_ONE_AI'] to use credit balance when standard quota is exhausted."
@@ -680,10 +512,10 @@ return function (ExtensionApi $pig): void {
 
                 $lines = [];
                 $credits = null;
-                $authData = $getAuthAndToken();
+                $authData = $getAuthAndToken($ctx->modelRegistry);
 
                 if ($authData !== null) {
-                    [, $token, $projectId] = $authData;
+                    [$token, $projectId] = $authData;
                     // `postJsonSafe()` underneath: an account whose balance cannot be read is shown
                     // as reporting none, which is upstream's "best effort".
                     $info = (new QuotaClient())->fetchRemainingCredits($token, $projectId);
@@ -718,8 +550,8 @@ return function (ExtensionApi $pig): void {
 
     $pig->registerCommand(
         'antigravity.refresh',
-        static function (string $args, ExtensionContext $ctx) use ($auth, $emit, $refreshCatalog): void {
-            $apiKey = $auth->apiKey(Models::PROVIDER);
+        static function (string $args, ExtensionContext $ctx) use ($emit, $refreshCatalog): void {
+            $apiKey = $ctx->modelRegistry->getProviderAuth(Models::PROVIDER)?->auth->apiKey;
 
             if ($apiKey === null) {
                 $emit($ctx, 'No Antigravity credentials. Run /login antigravity first.', 'warning');
@@ -757,14 +589,14 @@ return function (ExtensionApi $pig): void {
                 return;
             }
 
-            $authData = $getAuthAndToken();
+            $authData = $getAuthAndToken($ctx->modelRegistry);
             if ($authData === null) {
                 $emit($ctx, 'No Antigravity credentials. Run /login antigravity first.', 'warning');
 
                 return;
             }
 
-            [, $token, $projectId] = $authData;
+            [$token, $projectId] = $authData;
             $emit($ctx, "Searching Google for \"{$parsed['query']}\"…", 'info');
 
             try {
@@ -814,7 +646,7 @@ return function (ExtensionApi $pig): void {
                 return;
             }
 
-            $authData = $getAuthAndToken();
+            $authData = $getAuthAndToken($ctx->modelRegistry);
             if ($authData === null) {
                 $emit($ctx, 'No Antigravity credentials. Run /login antigravity first.', 'warning');
 
@@ -824,7 +656,7 @@ return function (ExtensionApi $pig): void {
             $emit($ctx, 'Generating Antigravity image…', 'info');
 
             try {
-                [, $savedPaths] = $generateAndSave($prompt, $ratio, $model, $targetPath, $ctx->cwd, null);
+                [, $savedPaths] = $generateAndSave($ctx->modelRegistry, $prompt, $ratio, $model, $targetPath, $ctx->cwd, null);
                 $emit($ctx, 'Saved image to ' . implode(', ', $savedPaths), 'info');
             } catch (Throwable $e) {
                 $emit($ctx, 'Antigravity image failed: ' . $e->getMessage(), 'error');
@@ -852,7 +684,7 @@ return function (ExtensionApi $pig): void {
 
             try {
                 $url = WebFetch::validateFetchTarget($parsed['url']);
-                $authData = $getAuthAndToken();
+                $authData = $getAuthAndToken($ctx->modelRegistry);
 
                 if ($authData === null) {
                     $emit($ctx, 'No Antigravity credentials. Run /login antigravity first.', 'warning');
@@ -860,7 +692,7 @@ return function (ExtensionApi $pig): void {
                     return;
                 }
 
-                [, $token, $projectId] = $authData;
+                [$token, $projectId] = $authData;
 
                 if ($ctx->hasUi) {
                     $ctx->ui->notify('Reading page via Antigravity…', 'info');
@@ -952,13 +784,13 @@ return function (ExtensionApi $pig): void {
 
                     // "Unsafe caller URLs are rejected before credential lookup or progress."
                     $url = WebFetch::validateFetchTarget(is_string($params['url'] ?? null) ? $params['url'] : '');
-                    $authData = $getAuthAndToken();
+                    $authData = $getAuthAndToken($ctx->modelRegistry);
 
                     if ($authData === null) {
                         throw new RuntimeException('No Antigravity credentials. Run /login antigravity first.');
                     }
 
-                    [, $token, $projectId] = $authData;
+                    [$token, $projectId] = $authData;
 
                     if ($onUpdate !== null) {
                         $onUpdate(new AgentToolResult([new TextContent('Reading ' . Redaction::redactSecrets($url) . '…')]));
@@ -996,12 +828,12 @@ return function (ExtensionApi $pig): void {
                     $onUpdate(new AgentToolResult([new TextContent('Searching Google…')]));
                 }
 
-                $authData = $getAuthAndToken();
+                $authData = $getAuthAndToken($ctx->modelRegistry);
                 if ($authData === null) {
                     throw new RuntimeException('No Antigravity credentials. Run /login antigravity first.');
                 }
 
-                [, $token, $projectId] = $authData;
+                [$token, $projectId] = $authData;
                 $query = (string) ($params['query'] ?? '');
                 $instruction = isset($params['instruction']) && is_string($params['instruction']) ? $params['instruction'] : null;
                 $urls = isset($params['urls']) && is_array($params['urls']) ? array_values(array_filter($params['urls'], 'is_string')) : [];
@@ -1043,6 +875,7 @@ return function (ExtensionApi $pig): void {
                 }
 
                 [$result, $savedPaths] = $generateAndSave(
+                    $ctx->modelRegistry,
                     (string) ($params['prompt'] ?? ''),
                     (string) ($params['aspectRatio'] ?? '1:1'),
                     (string) ($params['model'] ?? ImageGenerator::DEFAULT_MODEL),

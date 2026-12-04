@@ -12,6 +12,8 @@ is in step with.
 
 ### Changed
 
+- Ordinary commands, tools and usage reports resolve request credentials through the run's standard ModelRegistry; OAuth client and credit settings use the extension's standard getSettings(). Catalog metadata is keyed by the selected account identity instead of reading its refresh token from core.
+- OAuth sign-in and renewal retain the existing store's stable account identity. Use core-managed accounts via the capability returned by registerProvider(). The old mutable Accounts store is replaced by a strict legacy-file decoder; `/antigravity.accounts migrate` and the Web panel import it explicitly, never at startup. Existing current tokens and the backup are retained. List, select and remove named accounts through core; remove implicit rotation and request-time account failover.
 - Test fixtures follow pig's current usage and panel registries rather than the removed HTTP route registry; prose whitespace expectations follow the reader's existing collapse rule.
 - The web accounts panel shows the accounts only: its "Quota — Active Account" section is gone, since the same pools are in pig's Usage panel, drawn as every plan's are (`AccountsPanel::usageBlocks()`, `resetLabel()`, `quotaName()` and their strings removed). Its icon is 🛰️ rather than 🔑, which the ⋯ menu's API Keys already uses.
 

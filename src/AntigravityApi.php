@@ -32,7 +32,6 @@ use Pig\Ai\Utils\Retry;
 use Pig\Ai\Utils\Transcript;
 use Pig\Ai\Utils\Utf8;
 use Pig\Ai\Utils\AssistantMessageEventStream;
-use Closure;
 use Pig\Async\AbortSignal;
 use Pig\Async\Async;
 use Throwable;
@@ -93,16 +92,9 @@ final class AntigravityApi implements StreamApi
      *        Google's host and also have the request arrive at a canned server, so under a
      *        hardcoded pair the one branch that matters is the one no test can see.
      */
-    /**
-     * @param (Closure(list<string> $triedAccessTokens): ?string)|null $failover pi-antigravity's
-     *        `failoverToNextAccount()`: the next stored account whose access token has not been tried
-     *        yet, made the active one, as an api key (`{"token", "projectId"}`) — or null when there
-     *        is none. Asked when a request hits a quota wall.
-     */
     public function __construct(
         private readonly HttpTransport $http = new DailyLimitedTransport(new HttpClient()),
         private readonly ?string $fallback = null,
-        private readonly ?Closure $failover = null,
     ) {
     }
 
@@ -353,7 +345,7 @@ final class AntigravityApi implements StreamApi
     }
 
     /**
-     * The request, through the runtime models, the endpoints and the stored accounts —
+     * The request, through the runtime models and endpoints for the selected account —
      * pi-antigravity's request loop.
      *
      * The runtime model `Routing` resolves, then `Routing::fallback()`'s (pi-antigravity's
@@ -366,9 +358,8 @@ final class AntigravityApi implements StreamApi
      * (cannot connect, no response head in time) is passed over for the next one too, and only
      * when none answered is that failure the turn's.
      *
-     * Then, as pi-antigravity 0.15: a quota wall asks `$failover` for an account not yet tried and
-     * starts over with it; with none left, the turn fails with the wall's own sentence ("Quota
-     * reached. …"). A capacity refusal (`isCapacityFailure()`: that generic 429, or a 503 "No
+     * A quota wall ends this request with the wall's own sentence ("Quota reached. …"). Account
+     * selection is an explicit core operation, never part of this request loop. A capacity refusal (`isCapacityFailure()`: that generic 429, or a 503 "No
      * capacity available") "says nothing about the model yet: the same request succeeds once the
      * shared pool drains" — so it is sent again after `capacityBackoffMs()` (3, 8, 15, 25 s,
      * jittered) while `capacityAttemptLimit()` allows. Any other refusal is `Antigravity API error
@@ -392,7 +383,6 @@ final class AntigravityApi implements StreamApi
     {
         $apiKey = $options?->apiKey;
         [$token, $project] = self::credentials($apiKey);
-        $tried = [$token];
 
         // A `models.json` pointing this provider somewhere of its own — a proxy, a local gateway
         // — is believed rather than silently second-guessed with Google's other host.
@@ -593,16 +583,6 @@ final class AntigravityApi implements StreamApi
             $friendly = self::friendlyAntigravityError($last->status, $lastText);
 
             if ($last->status === 429 && preg_match('/Quota reached\./i', $friendly) === 1) {
-                $next = $this->failover !== null ? ($this->failover)($tried) : null;
-
-                if ($next !== null) {
-                    [$token, $project] = self::credentials($next);
-                    $tried[] = $token;
-                    $capacityAttempt = 0;
-
-                    continue;
-                }
-
                 throw new ProviderError($friendly);
             }
 

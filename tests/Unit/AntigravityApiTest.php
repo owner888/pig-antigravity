@@ -572,14 +572,7 @@ final class AntigravityApiTest extends TestCase
 
         $second = new CannedServer();
         $secondUrl = $second->start([self::refusal(429, 'Resource has been exhausted (e.g. check quota).')]);
-        $asked = 0;
-        $failover = static function () use (&$asked): ?string {
-            $asked++;
-
-            return null;
-        };
-
-        $message = (string) $this->drain(new Antigravity(fallback: $secondUrl, failover: $failover), $this->model($url), 'gemini-3-flash', 'low', new Context([new UserMessage('hi')]));
+        $message = (string) $this->drain(new Antigravity(fallback: $secondUrl), $this->model($url), 'gemini-3-flash', 'low', new Context([new UserMessage('hi')]));
 
         // No status in it: the digits alone are what the session's retry pattern reads.
         $this->assertSame(
@@ -590,7 +583,6 @@ final class AntigravityApiTest extends TestCase
         $this->assertFalse(\Pig\Ai\Utils\Retry::isRetryableAssistantError(new AssistantMessage([], Api::Extension, 'antigravity', 'm', new \Pig\Ai\Usage(), StopReason::Error, $message)));
         $this->assertNotSame('', $second->receivedHead(), 'the second host was asked');
         $this->assertSame([1, 1], [$first->connections(), $second->connections()], 'each once');
-        $this->assertSame(0, $asked, 'and no other account either: it is not a quota wall');
 
         // The statuses the session does retry keep their number — where pig is narrower than upstream.
         $busy = new CannedServer();
@@ -848,30 +840,15 @@ final class AntigravityApiTest extends TestCase
         $this->assertTrue(\Pig\Ai\Utils\Retry::isRetryableAssistantError(new AssistantMessage([], Api::Extension, 'antigravity', 'm', new \Pig\Ai\Usage(), StopReason::Error, $message)), $message);
     }
 
-    public function testAQuotaWallFailsOverToTheNextAccountAndSendsAgain(): void
+    public function testAQuotaWallEndsTheRequestWithoutSelectingAnotherAccount(): void
     {
-        // pi-antigravity's `failoverToNextAccount()`: the next account not yet tried, inside the
-        // same request. pig used to do this from the session's `before_retry` hook.
-        $tried = [];
-        $failover = static function (array $tokens) use (&$tried): ?string {
-            $tried[] = $tokens;
-
-            return count($tried) === 1 ? (string) json_encode(['token' => 'second-token', 'projectId' => 'second-project']) : null;
-        };
-
-        $replies = [
+        $url = $this->server->startSequence([
             [self::refusal(429, 'Individual quota reached. Resets in 5m.')],
             $this->okPieces([['response' => ['candidates' => [['content' => ['parts' => [['text' => 'ok']]], 'finishReason' => 'STOP']]]]]),
-        ];
-        $url = $this->server->startSequence($replies);
-
-        $message = $this->drain(new Antigravity(fallback: $url, failover: $failover), $this->model($url), 'gemini-3-flash', 'low', new Context([new UserMessage('hi')]));
-
-        $this->assertNull($message);
-        $this->assertCount(1, $tried);
-        $this->assertSame(2, $this->server->connections());
-        $this->assertStringContainsString('authorization: Bearer second-token', $this->server->received());
-        $this->assertStringContainsString('"project":"second-project"', $this->server->received());
+        ]);
+        $message = $this->drain(new Antigravity(fallback: $url), $this->model($url), 'gemini-3-flash', 'low', new Context([new UserMessage('hi')]));
+        $this->assertStringContainsString('Quota reached.', (string) $message);
+        $this->assertSame(1, $this->server->connections());
     }
 
     public function testAnEmptyResponseIsAskedForAgainBeforeTheTurnFails(): void

@@ -266,6 +266,18 @@ final class AntigravityOauthTest extends TestCase
         $this->assertSame('proj-1', $renewed->projectId);
     }
 
+    public function testRenewalPreservesTheProviderAccountIdentity(): void
+    {
+        $url = $this->serve(['access_token' => 'ya29.new', 'expires_in' => 3599]);
+        $renewed = $this->onTheLoop(fn (): OauthCredentials => $this->antigravity($url)->refresh(
+            new OauthCredentials('1//r', 'ya29.old', 1, projectId: 'proj-1', email: 'First@Example'),
+        ));
+        $this->assertSame('First@Example', $renewed->email);
+        $this->assertSame('first@example', $renewed->accountId);
+        $this->assertSame('proj-1', $renewed->projectId);
+        $this->assertNull(AntigravityOauth::accountId(null));
+    }
+
     public function testAntigravityTakesTheProjectTheFirstEndpointNames(): void
     {
         $url = $this->serve(['cloudaicompanionProject' => 'somebody-elses-project']);
