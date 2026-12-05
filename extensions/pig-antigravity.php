@@ -274,9 +274,7 @@ return function (ExtensionApi $pig): void {
 
     // ---- commands -----------------------------------------------------------------------
 
-    $pig->registerCommand(
-        'antigravity.usage',
-        static function (string $args, ExtensionContext $ctx) use ($getAuthAndToken, $emit): void {
+    $pig->registerCommand('antigravity.usage', ['handler' => static function (string $args, ExtensionContext $ctx) use ($getAuthAndToken, $emit): void {
             $authData = $getAuthAndToken($ctx->modelRegistry);
             if ($authData === null) {
                 $emit($ctx, 'No Antigravity credentials. Run /login antigravity first.', 'warning');
@@ -307,9 +305,7 @@ return function (ExtensionApi $pig): void {
             } catch (Throwable $e) {
                 $emit($ctx, 'Antigravity usage failed: ' . $e->getMessage(), 'error');
             }
-        },
-        'Show Antigravity shared quota pools (Gemini / Claude+GPT, 5h + weekly)',
-    );
+        }, 'description' => 'Show Antigravity shared quota pools (Gemini / Claude+GPT, 5h + weekly)']);
 
     // pig's usage (`registerUsage()`, pig's own): the same pools under `/usage` and in `pig web`'s
     // Usage panel, drawn as every plan is. No footer line: a refresh is three requests to Google
@@ -331,9 +327,7 @@ return function (ExtensionApi $pig): void {
         },
     );
 
-    $pig->registerCommand(
-        'antigravity.models',
-        static function (string $args, ExtensionContext $ctx) use ($getAuthAndToken, $emit): void {
+    $pig->registerCommand('antigravity.models', ['handler' => static function (string $args, ExtensionContext $ctx) use ($getAuthAndToken, $emit): void {
             $authData = $getAuthAndToken($ctx->modelRegistry);
             if ($authData === null) {
                 $emit($ctx, 'No Antigravity credentials. Run /login antigravity first.', 'warning');
@@ -349,13 +343,9 @@ return function (ExtensionApi $pig): void {
             } catch (Throwable $e) {
                 $emit($ctx, 'Antigravity models failed: ' . $e->getMessage(), 'error');
             }
-        },
-        'List Antigravity runtime models + remaining pool fraction',
-    );
+        }, 'description' => 'List Antigravity runtime models + remaining pool fraction']);
 
-    $pig->registerCommand(
-        'antigravity.accounts',
-        static function (string $args, ExtensionContext $ctx) use ($emit, $import): void {
+    $pig->registerCommand('antigravity.accounts', ['handler' => static function (string $args, ExtensionContext $ctx) use ($emit, $import): void {
             if (trim($args) !== 'migrate') {
                 $emit($ctx, 'Use /accounts to manage provider accounts, or /antigravity.accounts migrate to import the old store.');
 
@@ -372,13 +362,9 @@ return function (ExtensionApi $pig): void {
             } catch (Throwable $error) {
                 $emit($ctx, AntigravityApi::redactSecrets($error->getMessage()), 'error');
             }
-        },
-        'Migrate legacy Antigravity accounts; use /accounts for account management',
-    );
+        }, 'description' => 'Migrate legacy Antigravity accounts; use /accounts for account management']);
 
-    $pig->registerCommand(
-        'antigravity.doctor',
-        static function (string $args, ExtensionContext $ctx) use ($getAuthAndToken, $accounts, $emit): void {
+    $pig->registerCommand('antigravity.doctor', ['handler' => static function (string $args, ExtensionContext $ctx) use ($getAuthAndToken, $accounts, $emit): void {
             $authData = $getAuthAndToken($ctx->modelRegistry);
             $rows = $accounts->list();
             $active = array_values(array_filter($rows, static fn (array $row): bool => $row['active']))[0] ?? null;
@@ -409,13 +395,9 @@ return function (ExtensionApi $pig): void {
                 'commands=/antigravity.usage /antigravity.models /antigravity.accounts /antigravity.credits /antigravity.doctor /antigravity.refresh /antigravity.image /antigravity.search /antigravity.fetch',
                 'tools=' . implode(', ', $activeTools),
             ]), 'info');
-        },
-        'Show sanitized Antigravity provider diagnostics',
-    );
+        }, 'description' => 'Show sanitized Antigravity provider diagnostics']);
 
-    $pig->registerCommand(
-        'antigravity.credits',
-        static function (string $args, ExtensionContext $ctx) use ($pig, $getAuthAndToken, $emit): void {
+    $pig->registerCommand('antigravity.credits', ['handler' => static function (string $args, ExtensionContext $ctx) use ($pig, $getAuthAndToken, $emit): void {
             $mode = strtolower(trim($args));
 
             try {
@@ -467,13 +449,9 @@ return function (ExtensionApi $pig): void {
             } catch (Throwable $e) {
                 $emit($ctx, 'Failed to query or update credit settings: ' . AntigravityApi::redactSecrets($e->getMessage()), 'error');
             }
-        },
-        'Check remaining AI credits or toggle overages (/antigravity.credits [on|off])',
-    );
+        }, 'description' => 'Check remaining AI credits or toggle overages (/antigravity.credits [on|off])']);
 
-    $pig->registerCommand(
-        'antigravity.refresh',
-        static function (string $args, ExtensionContext $ctx) use ($emit, $refreshCatalog): void {
+    $pig->registerCommand('antigravity.refresh', ['handler' => static function (string $args, ExtensionContext $ctx) use ($emit, $refreshCatalog): void {
             $apiKey = $ctx->modelRegistry->getProviderAuth(Models::PROVIDER)?->auth->apiKey;
 
             if ($apiKey === null) {
@@ -498,13 +476,9 @@ return function (ExtensionApi $pig): void {
             } catch (Throwable $e) {
                 $emit($ctx, 'Antigravity model refresh failed: ' . AntigravityApi::redactSecrets($e->getMessage()), 'error');
             }
-        },
-        'Force refresh Antigravity dynamic model catalog',
-    );
+        }, 'description' => 'Force refresh Antigravity dynamic model catalog']);
 
-    $pig->registerCommand(
-        'antigravity.search',
-        static function (string $args, ExtensionContext $ctx) use ($getAuthAndToken, $http, $emit): void {
+    $pig->registerCommand('antigravity.search', ['handler' => static function (string $args, ExtensionContext $ctx) use ($getAuthAndToken, $http, $emit): void {
             $parsed = GoogleSearch::parseSearchArgs($args);
             if ($parsed['query'] === '') {
                 $emit($ctx, 'Usage: /antigravity.search [--thinking] [--url <url>] <query>', 'warning');
@@ -528,13 +502,9 @@ return function (ExtensionApi $pig): void {
             } catch (Throwable $e) {
                 $emit($ctx, 'Antigravity search failed: ' . $e->getMessage(), 'error');
             }
-        },
-        'Search the web via Google Search grounding (usage: /antigravity.search [--thinking] [--url <url>] <query>)',
-    );
+        }, 'description' => 'Search the web via Google Search grounding (usage: /antigravity.search [--thinking] [--url <url>] <query>)']);
 
-    $pig->registerCommand(
-        'antigravity.image',
-        static function (string $args, ExtensionContext $ctx) use ($getAuthAndToken, $generateAndSave, $emit): void {
+    $pig->registerCommand('antigravity.image', ['handler' => static function (string $args, ExtensionContext $ctx) use ($getAuthAndToken, $generateAndSave, $emit): void {
             $usage = 'Usage: /antigravity.image [--ratio 16:9] [--model gemini-3-pro-image] [--path file.png] <prompt>';
             $tokens = preg_split('/\s+/', trim($args), -1, PREG_SPLIT_NO_EMPTY) ?: [];
 
@@ -584,13 +554,9 @@ return function (ExtensionApi $pig): void {
             } catch (Throwable $e) {
                 $emit($ctx, 'Antigravity image failed: ' . $e->getMessage(), 'error');
             }
-        },
-        'Generate an image via Antigravity (usage: /antigravity.image [--ratio 16:9] <prompt>)',
-    );
+        }, 'description' => 'Generate an image via Antigravity (usage: /antigravity.image [--ratio 16:9] <prompt>)']);
 
-    $pig->registerCommand(
-        'antigravity.fetch',
-        static function (string $args, ExtensionContext $ctx) use ($getAuthAndToken, $emit): void {
+    $pig->registerCommand('antigravity.fetch', ['handler' => static function (string $args, ExtensionContext $ctx) use ($getAuthAndToken, $emit): void {
             $parsed = WebFetch::parseFetchCommandArgs($args);
 
             if ($parsed['url'] === '') {
@@ -665,9 +631,7 @@ return function (ExtensionApi $pig): void {
                     $message,
                 )), 'warning');
             }
-        },
-        'Read a public web page via the Antigravity crawler (usage: /antigravity.fetch [--raw] [--path <file>] <url>)',
-    );
+        }, 'description' => 'Read a public web page via the Antigravity crawler (usage: /antigravity.fetch [--raw] [--path <file>] <url>)']);
 
     // ---- extra tools: google_search, read_url_content & generate_image -----------------
 

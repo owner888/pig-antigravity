@@ -12,6 +12,7 @@ is in step with.
 
 ### Changed
 
+- Use upstream-compatible command registration options; requires the matching pig checkout after 2.0.67.
 - Ordinary commands, tools and usage reports resolve request credentials through the run's standard ModelRegistry; OAuth client and credit settings use the extension's standard getSettings(). Catalog metadata is keyed by the selected account identity instead of reading its refresh token from core.
 - OAuth sign-in and renewal retain the existing store's stable account identity. Use core-managed accounts via the capability returned by registerProvider(). The old mutable Accounts store is replaced by a strict legacy-file decoder; `/antigravity.accounts migrate` imports it explicitly, never at startup. Existing current tokens and the backup are retained. Delete the extension-specific account panel and selection/removal command paths: core's shared `/accounts` UI manages all providers. Remove implicit rotation and request-time account failover.
 - Test fixtures follow pig's current usage and panel registries rather than the removed HTTP route registry; prose whitespace expectations follow the reader's existing collapse rule.

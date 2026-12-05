@@ -10,7 +10,7 @@ Google Antigravity for the [pig](https://github.com/owner888/pig) coding agent: 
 pig install git:github.com/owner888/pig-antigravity
 ```
 
-No Composer dependencies. This version requires pig 2.0.66 or newer with core-managed OAuth accounts (`Provider::managedAccounts`). The old account file is retained for explicit migration rather than used as a second live credential store.
+No Composer dependencies. This checkout requires the upstream registration-options API in pig after 2.0.67, with core-managed OAuth accounts (`Provider::managedAccounts`). The old account file is retained for explicit migration rather than used as a second live credential store.
 
 ## Before you use it
 
