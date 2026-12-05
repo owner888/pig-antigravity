@@ -64,11 +64,13 @@ pig --model antigravity/gemini-3.8-flash
 | `/antigravity.models [all]` | 当前目录里的模型 |
 | `/antigravity.accounts migrate` | 显式导入旧存储；通过核心 `/accounts` 管理账号 |
 | `/antigravity.refresh` | 立即向后端询问模型目录 |
-| `/antigravity.credits [on\|off]` | 账号的 Google One AI 额度余额，以及限额池用完后请求是否可以动用它。默认关闭，由你打开；保存在 pig 的 `settings.json` 的 `useG1Credits` |
+| `/antigravity.credits [on\|off]` | 账号的 Google One AI 额度余额，以及限额池用完后请求是否可以动用它。默认关闭，用户空闲时显式输入命令切换，保存到扩展自己的 `~/.pig/agent/antigravity-credits.json` 的 `useG1Credits` |
 | `/antigravity.search [--thinking] [--url <url>] <query>` | Google Search grounding |
 | `/antigravity.fetch [--raw] [--path <file>] <url>` | 像 `read_url_content` 那样读取一个网页；`--raw` 显示爬虫返回的原文，不做转换；`--path` 把整页写到工作目录内的文件里，不在界面上显示 |
 | `/antigravity.image [--ratio <w:h>] [--model <id>] [--path <file>] <prompt>` | 生成图片 |
 | `/antigravity.doctor` | 去掉敏感信息的诊断输出 |
+
+额度偏好从磁盘读取并立即生效。优先级为现有环境变量覆盖、扩展自己的偏好、旧版用户 `settings.json` 额度字段、官方 CLI 设置。扩展偏好文件格式无效时关闭。项目设置不能打开额度消耗。显式用户命令仍会同步已存在且格式有效的官方 CLI 设置文件，但不再改写 pig 核心设置文件。
 
 ### 环境变量
 

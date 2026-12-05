@@ -78,24 +78,48 @@ final class AntigravityCreditsTest extends TestCase
         $this->assertFalse(Credits::status("{$this->dir}/settings.json", "{$this->dir}/cli.json")['enabled']);
     }
 
-    public function testTurningThemOnWritesThePersonsSettingsAndTheClisOnlyWhereItAlreadyIs(): void
+    public function testTurningThemOnUsesAnOwnedPreferenceAndSurvivesLaterHostSettingsSaves(): void
     {
-        $settings = Settings::load($this->dir, $this->dir);
+        $pig = "{$this->dir}/settings.json";
+        $override = "{$this->dir}/antigravity-credits.json";
         $cli = "{$this->dir}/cli.json";
+        file_put_contents($pig, '{"theme":"dark","useG1Credits":false}');
+        $settings = Settings::load($this->dir, $this->dir);
 
-        Credits::set($settings, true, $cli);
-
-        $this->assertTrue($settings->get('useG1Credits'));
+        Credits::set(true, $override, $cli);
+        $this->assertSame(['useG1Credits' => true], json_decode(file_get_contents($override), true));
+        $this->assertFalse($settings->get('useG1Credits'), 'the host settings are not mutated');
+        $this->assertSame('{"theme":"dark","useG1Credits":false}', file_get_contents($pig));
         $this->assertFileDoesNotExist($cli, 'never created');
-        $this->assertTrue(Credits::status("{$this->dir}/settings.json", $cli)['enabled']);
+        $this->assertTrue(Credits::status($pig, $cli)['enabled']);
+        $this->assertSame('extension_settings', Credits::status($pig, $cli)['source']);
+        $settings->setTheme('light');
+        $this->assertTrue(Credits::status($pig, $cli)['enabled'], 'a later host save cannot erase the preference');
 
         file_put_contents($cli, '{"theme": "dark", "useG1Credits": true}');
-        Credits::set($settings, false, $cli);
-        $this->assertSame(['theme' => 'dark', 'useG1Credits' => false], json_decode((string) file_get_contents($cli), true));
+        Credits::set(false, $override, $cli);
+        $this->assertSame(['theme' => 'dark', 'useG1Credits' => false], json_decode(file_get_contents($cli), true));
+        $this->assertFalse(Credits::status($pig, $cli)['enabled']);
 
         file_put_contents($cli, '{broken');
-        Credits::set($settings, true, $cli);
+        Credits::set(true, $override, $cli);
         $this->assertSame('{broken', file_get_contents($cli), 'never overwritten after a parse error');
+        $this->assertTrue(Credits::status($pig, $cli)['enabled']);
+    }
+
+    public function testAnInvalidOwnedPreferenceDoesNotFallBackToEnabledLegacySettings(): void
+    {
+        $pig = "{$this->dir}/settings.json";
+        $override = "{$this->dir}/antigravity-credits.json";
+        $cli = "{$this->dir}/cli.json";
+        file_put_contents($pig, '{"useG1Credits":true}');
+        file_put_contents($override, '{broken');
+        $this->assertFalse(Credits::status($pig, $cli)['enabled']);
+        $this->assertSame('extension_settings', Credits::status($pig, $cli)['source']);
+        putenv('ANTIGRAVITY_USE_CREDITS=off');
+        Credits::set(true, $override, $cli);
+        $this->assertSame('env', Credits::status($pig, $cli)['source']);
+        $this->assertFalse(Credits::status($pig, $cli)['enabled']);
     }
 
     public function testARequestOffersCreditsOnlyWhenOveragesAreOn(): void

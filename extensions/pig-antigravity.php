@@ -397,17 +397,23 @@ return function (ExtensionApi $pig): void {
             ]), 'info');
         }, 'description' => 'Show sanitized Antigravity provider diagnostics']);
 
-    $pig->registerCommand('antigravity.credits', ['handler' => static function (string $args, ExtensionContext $ctx) use ($pig, $getAuthAndToken, $emit): void {
+    $pig->registerCommand('antigravity.credits', ['handler' => static function (string $args, ExtensionContext $ctx) use ($getAuthAndToken, $emit): void {
             $mode = strtolower(trim($args));
 
             try {
                 $turnOn = in_array($mode, ['on', 'enable', 'true', '1'], true);
 
                 if ($turnOn || in_array($mode, ['off', 'disable', 'false', '0'], true)) {
-                    // The session's own settings where there are some, so its next save keeps the
-                    // choice; the person's file read afresh where there are none.
-                    $settings = $pig->getSettings() ?? \Pig\CodingAgent\Settings::load($ctx->cwd);
-                    Credits::set($settings, $turnOn);
+                    if (!$ctx instanceof ExtensionCommandContext || !$ctx->isIdle()) {
+                        $emit($ctx, 'Change credit overages from an explicit user command while idle.', 'warning');
+                        return;
+                    }
+                    Credits::set($turnOn);
+                    $effective = Credits::status();
+                    if ($effective['enabled'] !== $turnOn) {
+                        $emit($ctx, 'Credit preference saved; the effective setting is overridden: ' . $effective['detail'], 'warning');
+                        return;
+                    }
                     $emit($ctx, $turnOn
                         ? "Antigravity AI credit overages: ENABLED.\nRequests will supply enabledCreditTypes: ['GOOGLE_ONE_AI'] to use credit balance when standard quota is exhausted."
                         : "Antigravity AI credit overages: DISABLED.\nRequests will not tap into AI credits.", 'info');

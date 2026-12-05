@@ -64,11 +64,13 @@ Each account may be refused with a 429 at most 5 times a day (local time); after
 | `/antigravity.models [all]` | The models in the current catalog |
 | `/antigravity.accounts migrate` | Explicitly import the old store; use core `/accounts` for account management |
 | `/antigravity.refresh` | Ask the deployment for its catalog now |
-| `/antigravity.credits [on\|off]` | The account's Google One AI credit balance, and whether requests may spend it once a quota pool is empty. Off until you turn it on; kept as `useG1Credits` in pig's `settings.json` |
+| `/antigravity.credits [on\|off]` | The account's Google One AI credit balance, and whether requests may spend it once a quota pool is empty. Off unless enabled; the explicit idle user command saves `useG1Credits` in the extension-owned `~/.pig/agent/antigravity-credits.json` |
 | `/antigravity.search [--thinking] [--url <url>] <query>` | Google Search grounding |
 | `/antigravity.fetch [--raw] [--path <file>] <url>` | Read a web page the way `read_url_content` does; `--raw` shows what the crawler returned, unconverted; `--path` writes the whole page to a file inside the working directory instead of showing it |
 | `/antigravity.image [--ratio <w:h>] [--model <id>] [--path <file>] <prompt>` | Generate an image |
 | `/antigravity.doctor` | Diagnostics with secrets removed |
+
+The credit preference is read from disk immediately. Precedence is the existing environment override, the extension-owned preference, legacy user `settings.json` credit fields, then the official CLI settings. A malformed owned preference is disabled. Project settings cannot enable spending. The explicit user command still synchronizes an existing valid official CLI settings file, but never rewrites pig's core settings file.
 
 ### Environment
 

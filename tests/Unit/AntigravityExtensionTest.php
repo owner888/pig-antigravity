@@ -330,20 +330,31 @@ final class AntigravityExtensionTest extends TestCase
             $this->assertSame("[info] Remaining AI Credits: 0 (or not reported by subscription)\nAI Credit Overages: DISABLED\n\nUsage:\n  /antigravity.credits on   - Enable AI credits overage on quota exhaustion\n  /antigravity.credits off  - Disable AI credits overage", $ui->notices[0]);
 
             ($commands['antigravity.credits']->handler)(' ON ', $ctx);
-            $this->assertSame("[info] Antigravity AI credit overages: ENABLED.\nRequests will supply enabledCreditTypes: ['GOOGLE_ONE_AI'] to use credit balance when standard quota is exhausted.", $ui->notices[1]);
-            $this->assertTrue(json_decode((string) file_get_contents("{$this->home}/settings.json"), true)['useG1Credits']);
+            $this->assertSame('[warning] Change credit overages from an explicit user command while idle.', $ui->notices[1]);
+            $this->assertFileDoesNotExist("{$this->home}/antigravity-credits.json");
+            $commandCtx = new \Pig\CodingAgent\Extensions\ExtensionCommandContext(
+                static fn (): bool => true, ['cwd' => '.', 'ui' => $ui, 'hasUi' => true], [], static fn () => throw new \LogicException('No replacement'),
+            );
+            ($commands['antigravity.credits']->handler)(' ON ', $commandCtx);
+            $this->assertSame("[info] Antigravity AI credit overages: ENABLED.\nRequests will supply enabledCreditTypes: ['GOOGLE_ONE_AI'] to use credit balance when standard quota is exhausted.", $ui->notices[2]);
+            $this->assertTrue(json_decode((string) file_get_contents("{$this->home}/antigravity-credits.json"), true)['useG1Credits']);
+            $this->assertFileDoesNotExist("{$this->home}/settings.json");
             $this->assertTrue(\PigAntigravity\Credits::enabled());
 
             ($commands['antigravity.doctor']->handler)('', $ctx);
-            $this->assertStringContainsString("\naiCreditOverages=enabled\nrouting=consumer\n", $ui->notices[2]);
+            $this->assertStringContainsString("\naiCreditOverages=enabled\nrouting=consumer\n", $ui->notices[3]);
 
-            ($commands['antigravity.credits']->handler)('off', $ctx);
-            $this->assertSame("[info] Antigravity AI credit overages: DISABLED.\nRequests will not tap into AI credits.", $ui->notices[3]);
+            ($commands['antigravity.credits']->handler)('off', $commandCtx);
+            $this->assertSame("[info] Antigravity AI credit overages: DISABLED.\nRequests will not tap into AI credits.", $ui->notices[4]);
             $this->assertFalse(\PigAntigravity\Credits::enabled());
         } finally {
             putenv('PIG_CODING_AGENT_DIR');
             putenv('PI_HOME');
-            exec('rm -f ' . escapeshellarg("{$this->home}/settings.json"));
+            foreach (['settings.json', 'antigravity-credits.json'] as $file) {
+                if (is_file("{$this->home}/{$file}")) {
+                    unlink("{$this->home}/{$file}");
+                }
+            }
         }
     }
 

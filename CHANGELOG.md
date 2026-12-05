@@ -12,6 +12,7 @@ is in step with.
 
 ### Changed
 
+- Keep the explicit credit preference in the extension-owned `antigravity-credits.json` rather than mutating pig's now-detached settings snapshot. Read legacy user fields as fallback, preserve environment precedence and existing official CLI synchronization, and allow changes only through an explicit idle user command. An invalid owned preference is disabled; unrelated host settings saves cannot erase it.
 - Use upstream-compatible command registration options; requires the matching pig checkout after 2.0.67.
 - Ordinary commands, tools and usage reports resolve request credentials through the run's standard ModelRegistry; OAuth client and credit settings use the extension's standard getSettings(). Catalog metadata is keyed by the selected account identity instead of reading its refresh token from core.
 - OAuth sign-in and renewal retain the existing store's stable account identity. Use core-managed accounts via the capability returned by registerProvider(). The old mutable Accounts store is replaced by a strict legacy-file decoder; `/antigravity.accounts migrate` imports it explicitly, never at startup. Existing current tokens and the backup are retained. Delete the extension-specific account panel and selection/removal command paths: core's shared `/accounts` UI manages all providers. Remove implicit rotation and request-time account failover.

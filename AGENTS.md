@@ -57,8 +57,9 @@ this says how it is worked on. Keep this file under 100 lines.
 - The OAuth client is upstream's public desktop pair, encoded and split, in
   `AntigravityOauth` only; never written plain or whole, in code, tests or docs.
 - The developer's name does not appear in this repository; write "the developer".
-- **Spending is opt-in**: `Credits` reads the person's own settings file, never the session's
-  merged settings, so a project cannot switch AI credit overages on.
+- **Spending is opt-in**: `Credits` reads the user's extension-owned preference and legacy user
+  settings, never merged project settings. Only an explicit idle user command changes the preference.
+  It is written atomically outside pig's core settings file; a malformed preference is disabled.
 - **Where the reader differs from upstream on purpose**: a table cell's backslashes are not
   doubled (`Turndown`, the `td`/`th` rule), so its escapes and link addresses stay whole; a short
   superscript or subscript is written `^30`, `_2` instead of run into the text; and

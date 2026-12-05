@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace PigAntigravity;
 
 use Pig\CodingAgent\Config;
-use Pig\CodingAgent\Settings;
 use RuntimeException;
 
 /**
@@ -14,11 +13,11 @@ use RuntimeException;
  * A subscription's quota pools run out; an account that has bought AI credits can have a request
  * spend those instead, when the request says so (`enabledCreditTypes: ["GOOGLE_ONE_AI"]`). That is
  * the person's money, so it is **off unless they turned it on**: an environment variable, their
- * own pig settings file, or the official CLI's settings, asked in that order.
+ * own extension override, legacy user settings file, or the official CLI's settings, in that order.
  *
- * Read from the person's settings *file* and not from the session's merged settings, as upstream
- * reads `~/.pi/agent/settings.json`: a project's `.pig/settings.json` must not be able to switch
- * on spending. Written through pig's `Settings`, the one writer of that file.
+ * The developer's choice: the explicit command owns `antigravity-credits.json` instead of mutating
+ * the host's settings manager. Legacy values remain readable; project settings never enable spending.
+ * Reads come from disk, so a successful explicit change is visible immediately in every process.
  */
 final class Credits
 {
@@ -34,9 +33,10 @@ final class Credits
      *
      * @param string|null $pigSettings the person's settings file; `Config::home()`'s when null
      * @param string|null $cliSettings the official CLI's; `~/.gemini/antigravity-cli/settings.json` when null
-     * @return array{enabled: bool, source: 'env'|'pig_settings'|'antigravity_settings'|'default', detail: string}
+     * @param string|null $overridePath extension-owned override file, beside $pigSettings by default
+     * @return array{enabled: bool, source: 'env'|'extension_settings'|'pig_settings'|'antigravity_settings'|'default', detail: string}
      */
-    public static function status(?string $pigSettings = null, ?string $cliSettings = null): array
+    public static function status(?string $pigSettings = null, ?string $cliSettings = null, ?string $overridePath = null): array
     {
         // 1. The environment: `ANTIGRAVITY_USE_CREDITS`, `ANTIGRAVITY_USE_G1_CREDITS`, `USE_G1_CREDITS`.
         $bare = getenv('USE_G1_CREDITS');
@@ -51,8 +51,24 @@ final class Credits
             }
         }
 
-        // 2. pig's settings: `useG1Credits`, `useCredits`, `antigravity.useCredits`, `antigravity.useG1Credits`.
-        $pig = self::readObject($pigSettings ?? Config::home() . '/settings.json');
+        // An explicit command writes only this extension-owned user preference. A malformed
+        // override is off, rather than falling through to an older enabled preference.
+        $pigSettings ??= Config::home() . '/settings.json';
+        $overridePath ??= dirname($pigSettings) . '/antigravity-credits.json';
+        if (file_exists($overridePath) || is_link($overridePath)) {
+            $override = self::readObject($overridePath);
+            $value = $override['useG1Credits'] ?? null;
+            return [
+                'enabled' => $value === true,
+                'source' => 'extension_settings',
+                'detail' => is_bool($value)
+                    ? '~/.pig/agent/antigravity-credits.json (useG1Credits: ' . ($value ? 'true' : 'false') . ')'
+                    : 'Invalid Antigravity credits preference (disabled)',
+            ];
+        }
+
+        // Legacy pig settings, read-only: `useG1Credits`, `useCredits`, nested variants.
+        $pig = self::readObject($pigSettings);
         $nested = is_array($pig['antigravity'] ?? null) ? $pig['antigravity'] : [];
 
         foreach ([['useG1Credits', $pig], ['useCredits', $pig], ['useCredits', $nested, 'antigravity.'], ['useG1Credits', $nested, 'antigravity.']] as $ask) {
@@ -82,13 +98,27 @@ final class Credits
     }
 
     /**
-     * pi-antigravity's `setCreditsEnabled()`: `useG1Credits` in the person's settings, and in the
-     * official CLI's file "only when that file already exists and parses. Never create it, and
-     * never overwrite it after a parse error."
+     * Explicit user preference, with upstream's existing official CLI synchronization: update
+     * its file only when it already exists and parses. Never write the host's settings.json.
      */
-    public static function set(Settings $settings, bool $enabled, ?string $cliSettings = null): void
+    public static function set(bool $enabled, ?string $overridePath = null, ?string $cliSettings = null): void
     {
-        $settings->set('useG1Credits', $enabled);
+        $overridePath ??= Config::home() . '/antigravity-credits.json';
+        $directory = dirname($overridePath);
+        if (!is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory)) {
+            throw new RuntimeException("Could not create {$directory}");
+        }
+        $temporary = $overridePath . '.' . bin2hex(random_bytes(8)) . '.tmp';
+        try {
+            $json = json_encode(['useG1Credits' => $enabled], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n";
+            if (file_put_contents($temporary, $json) === false || !chmod($temporary, 0600) || !rename($temporary, $overridePath)) {
+                throw new RuntimeException("Failed to update {$overridePath}");
+            }
+        } finally {
+            if (is_file($temporary)) {
+                unlink($temporary);
+            }
+        }
 
         $path = $cliSettings ?? self::cliSettingsPath();
         $cli = self::readObject($path);
