@@ -665,7 +665,7 @@ return function (ExtensionApi $pig): void {
                 'Long pages return their beginning and save the full page to a local file; read or search that file instead of fetching the URL again.',
                 'It cannot log in, run JavaScript, or read local and private addresses, so do not use it for those.',
             ],
-            execute: static function (string $id, array $params, ?Closure $onUpdate, ExtensionContext $ctx, ?AbortSignal $signal) use ($getAuthAndToken): AgentToolResult {
+            execute: static function (string $id, array $params, ?AbortSignal $signal, ?Closure $onUpdate, ExtensionContext $ctx) use ($getAuthAndToken): AgentToolResult {
                 try {
                     if ($signal?->aborted() ?? false) {
                         throw new RuntimeException('Web fetch aborted');
@@ -716,7 +716,7 @@ return function (ExtensionApi $pig): void {
                 ],
                 'required' => ['query'],
             ],
-            execute: static function (string $id, array $params, ?Closure $onUpdate, ExtensionContext $ctx, ?AbortSignal $signal) use ($getAuthAndToken, $http): AgentToolResult {
+            execute: static function (string $id, array $params, ?AbortSignal $signal, ?Closure $onUpdate, ExtensionContext $ctx) use ($getAuthAndToken, $http): AgentToolResult {
                 if ($onUpdate !== null) {
                     $onUpdate(new AgentToolResult([new TextContent('Searching Google…')]));
                 }
@@ -760,7 +760,7 @@ return function (ExtensionApi $pig): void {
                 ],
                 'required' => ['prompt'],
             ],
-            execute: static function (string $id, array $params, ?Closure $onUpdate, ExtensionContext $ctx, ?AbortSignal $signal) use ($generateAndSave): AgentToolResult {
+            execute: static function (string $id, array $params, ?AbortSignal $signal, ?Closure $onUpdate, ExtensionContext $ctx) use ($generateAndSave): AgentToolResult {
                 $references = ImageGenerator::referenceImages(is_array($params['referenceImages'] ?? null) ? array_values($params['referenceImages']) : [], $ctx->cwd);
 
                 if ($onUpdate !== null) {
