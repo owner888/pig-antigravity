@@ -4,7 +4,9 @@ What changed, newest first, in pig's format: `## Unreleased` while working, `## 
 at release. The version lives in the git tag only, and follows the pi-antigravity release the port
 is in step with.
 
-## Unreleased
+## [0.15.1] - 2026-12-06
+
+Requires pig 2.0.68 or newer. Compatibility patch for pi-antigravity 0.15.0.
 
 ### Added
 

@@ -10,7 +10,7 @@
 pig install git:github.com/owner888/pig-antigravity
 ```
 
-没有 Composer 依赖。本工作区需要 pig 2.0.67 之后的上游注册选项 API 及其核心 OAuth 多账号管理（`Provider::managedAccounts`）。旧账号文件保留供显式迁移，不再作为第二套运行中的凭据存储。
+没有 Composer 依赖。需要 pig 2.0.68 或更新版本的上游扩展 API 及其核心 OAuth 多账号管理（`Provider::managedAccounts`）。旧账号文件保留供显式迁移，不再作为第二套运行中的凭据存储。
 
 ## 使用前须知
 
