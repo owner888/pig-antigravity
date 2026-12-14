@@ -20,6 +20,8 @@ This is a pig **Provider** backed by the official Antigravity harness, not a raw
   any subprocess launch-time permission bypass.
 - A cold ACP session may receive upstream's bounded history handoff. Do not replay the system
   prompt, tool results or arbitrary extension messages.
+- `/handoff` is a pig prompt template added at the developer's request. It asks the current
+  model to write a local note; it must not switch models, forward history, or start an ACP session.
 - Search and image slash commands share an idle-reaped, sandboxed helper. It receives no host
   tools or registered MCP servers and approves only its task's native tools.
 - The reader fetches public pages directly without using `agy` or any crawler. Validate every

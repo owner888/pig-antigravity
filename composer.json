@@ -30,7 +30,8 @@
     },
     "extra": {
         "pig": {
-            "extensions": ["./extensions/pig-antigravity.php"]
+            "extensions": ["./extensions/pig-antigravity.php"],
+            "prompts": ["./prompts/handoff.md"]
         }
     }
 }

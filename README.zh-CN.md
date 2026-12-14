@@ -22,6 +22,10 @@ ACP 通过按会话授权的本地 MCP 桥调用 pig 的活跃工具。工具由
 
 ## 命令
 
+在切换模型**之前**运行 `/handoff`，让当前模型写一份简短的 `handoff.md`。
+核对笔记后用 `/model` 切到下一个模型，再让它读取文件。这是 pig 的提示模板，
+不会自动切到 Antigravity 或转发历史。启动时加 `--no-prompt-templates` 可关闭本次运行的模板。
+
 | 命令 | 用途 |
 | --- | --- |
 | `/antigravity.acp [status]` | 查看 ACP 状态、模型、思考档位、模式和会话。 |

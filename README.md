@@ -22,6 +22,11 @@ ACP can request pig's active tools over an authenticated, per-session loopback M
 
 ## Commands
 
+Run `/handoff` **before** switching models to ask the current model to write a short `handoff.md`.
+Review the note, select the next model with `/model`, then ask it to read the file. This is a pig
+prompt template, not an automatic transfer to Antigravity. Disable it with `--no-prompt-templates`
+for the run.
+
 | Command | Purpose |
 | --- | --- |
 | `/antigravity.acp [status]` | Show ACP status, active model, thinking, mode and session. |

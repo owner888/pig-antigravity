@@ -4,6 +4,14 @@ What changed, newest first, in pig's format: `## Unreleased` while working, `## 
 at release. The version lives in the git tag only, and follows the pi-antigravity release the port
 is in step with.
 
+## [0.17.2] - 2026-12-14
+
+### Added
+
+- Bundle `/handoff` as a pig prompt template. It asks the current model to write a concise
+  local `handoff.md` before switching, without replaying the full transcript or starting another
+  model automatically.
+
 ## [0.17.1] - 2026-12-14
 
 ### Added

@@ -9,6 +9,9 @@ use Pig\Ai\Api;
 use Pig\Ai\Extension\ProviderRegistry;
 use Pig\CodingAgent\Extensions\ExtensionApi;
 use Pig\CodingAgent\Extensions\ExtensionLoader;
+use Pig\CodingAgent\Packages\PackageManager;
+use Pig\CodingAgent\Prompt\SlashCommands;
+use Pig\CodingAgent\Settings;
 use PigAntigravity\Acp\Cli;
 use PigAntigravity\Acp\Login;
 use PigAntigravity\Acp\Provider;
@@ -20,6 +23,24 @@ final class AntigravityExtensionTest extends TestCase
     {
         ProviderRegistry::forget();
         ExtensionApi::forgetUsageSources();
+    }
+
+    public function testThePackageLoadsHandoffAsARegularPromptTemplate(): void
+    {
+        $root = dirname(__DIR__, 2);
+        $manager = new PackageManager($root, Settings::inMemory(['packages' => [$root]]), getenv('HOME'));
+        [$templates, $warnings] = SlashCommands::fromResources(
+            $manager->resolve(static fn (): string => 'skip')->enabledResources('prompts'),
+        );
+
+        self::assertSame([], $warnings);
+        self::assertCount(1, $templates);
+        self::assertSame('handoff', $templates[0]->name);
+        self::assertSame('package', $templates[0]->sourceInfo['origin']);
+        $prompt = SlashCommands::expand('/handoff', $templates);
+        self::assertIsString($prompt);
+        self::assertStringContainsString('`handoff.md`', $prompt);
+        self::assertStringContainsString('switch models, or send the note elsewhere', $prompt);
     }
 
     public function testExtensionRegistersOnlyTheOfficialAcpPathAndNewCommands(): void
