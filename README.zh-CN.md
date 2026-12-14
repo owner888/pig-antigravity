@@ -1,107 +1,70 @@
 # pig-antigravity
 
-给 [pig](https://github.com/owner888/pig) 编程智能体用的 Google Antigravity：用 Antigravity 订阅跑 Gemini、Claude 和 GPT-OSS，不走按量计费的 API key。它是 [pi-antigravity](https://github.com/Rahularya01/pi-antigravity) 的 PHP 移植，跟随其版本同步（当前 0.15.0）。
+[pi-antigravity v0.17.0](https://github.com/Rahularya01/pi-antigravity/releases/tag/v0.17.0) 的纯 PHP 移植版。它在 pig 中把 `antigravity` 注册为**模型 Provider**，但由未经修改的官方 Antigravity CLI（`agy acp`）运行 Agent 循环。pig 不使用 Google OAuth Token，也不请求 Antigravity 的内部接口。
 
-[English](README.md)
+[Antigravity 条款第 6 条](https://antigravity.google/terms/)允许第三方界面通过 ACP 接入未经修改的官方 Agent，但不允许在官方运行时之外复用 Antigravity 凭据，或把 Agent 当作裸模型代理。这不保证账号不被暂停。已被暂停的权限仍需向 Google 申诉。如果需要直接调用模型，请使用 Gemini API 或 Vertex AI。
 
-## 安装
+## 要求与安装
 
-```bash
+- pig 2.0.68 或更新版本及其当前扩展 API。
+- 在 `PATH` 中可找到[官方 Antigravity CLI](https://antigravity.google/docs/cli/acp/)。
+
+```sh
 pig install git:github.com/owner888/pig-antigravity
+agy login
 ```
 
-没有 Composer 依赖。需要 pig 2.0.68 或更新版本的上游扩展 API 及其核心 OAuth 多账号管理（`Provider::managedAccounts`）。旧账号文件保留供显式迁移，不再作为第二套运行中的凭据存储。
+更新后重启 pig，或运行 `/reload`。`/login antigravity` 和 `/antigravity.acp login` 也会调用 `agy acp --login`。运行 `/antigravity.models` 或 `/antigravity.refresh`，再用 `/model antigravity/<模型 ID>` 选择模型。使用 `/thinking` 或模型选择器调整思考档位。即使 pig 里已有旧的 Antigravity 登录，也需要在官方 `agy` 中完成登录。
 
-## 使用前须知
+本扩展注册的是 Provider；[`pig-agy`](https://github.com/owner888/pig-agy) 提供的则是接管整段 pig 会话的外部 Agent。一个会话选一种入口。Provider 会在多轮对话及工具调用之间保持同一个 ACP 会话，并在恢复时加载保存的 ACP 会话。分支或换模型后如果必须创建新 ACP 会话，扩展会附带一段有长度限制的历史用户和助手文本，不会重放 pig 的系统提示词或工具结果。
 
-这不是 Google 官方集成。请求按 Antigravity CLI 的方式发往 Google 的 Code Assist 后端，Google 可能因此限制或停用以这种方式使用订阅的账号。请用你承受得起失去访问权的账号。
+ACP 通过按会话授权的本地 MCP 桥调用 pig 的活跃工具。工具由 pig 原生执行，包括参数校验、钩子和界面渲染。Antigravity 自带工具仍由 `agy` 执行。默认交互确认；无界面时拒绝，除非显式配置自动批准。已注册的 MCP 服务也会转给官方 Agent。
 
-> [!WARNING]
-> Google Antigravity 附加服务条款第 6 节禁止用第三方软件访问面向个人用户的 Antigravity OAuth 端点，Google 已因此暂停或停用过一些个人账号（[pi-antigravity#154](https://github.com/Rahularya01/pi-antigravity/issues/154)）。如果你的账号必须保持合规，请使用官方的 `agy` CLI 或已授权的 Gemini Enterprise。
+## 命令
 
-登录默认使用 Google 公开的 Antigravity 桌面 OAuth 客户端，与 pi-antigravity 相同，无需事先配置。要用自己的客户端，在环境变量里同时设置 `ANTIGRAVITY_CLIENT_ID` 和 `ANTIGRAVITY_CLIENT_SECRET`，或在 pig 的 `settings.json` 里同时设置 `antigravity.clientId` 和 `antigravity.clientSecret`。
-
-## 登录
-
-```
-/login antigravity
-```
-
-浏览器打开后回到 `localhost:51121/oauth-callback`。然后选模型：
-
-```bash
-pig --model antigravity/gemini-3.8-flash
-```
-
-显式登录另一个已授权账号时，原账号保留在 pig 核心账号存储中。通过 pig 统一的终端 `/accounts` 选择器或 Web「模型账号」面板选择、移除指定账号。删除当前账号不会自动选中其他账号。遇到限额或认证拒绝会报告错误，不在请求中自动切换账号。
-
-### 迁移已有账号存储
-
-先停止其他会话及旧账号扩展，再在空闲会话执行 `/antigravity.accounts migrate`，随后打开 `/accounts`。该操作一次性导入已识别的非当前账号，保留当前 `auth.json` 凭据和已有更新记录，原文件作为备份不被修改。旧当前凭据可补充确认的账号身份，不替换 Token；存在歧义则拒绝导入。没有当前凭据时须显式选择账号。迁移后不要让旧扩展继续操作该备份。
-
-每个账号每天（按本地时间）最多被 429 拒绝 5 次；达到之后，当天不再用这个账号发出任何请求，这一轮会以一条提示结束，提示不会发给模型。次数在 pig 自己的 `~/.pig/agent/settings.json` 里设置：
-
-```json
-{ "antigravity": { "daily429Limit": 5 } }
-```
-
-## 它带来什么
-
-| | |
+| 命令 | 用途 |
 | --- | --- |
-| **`antigravity` provider** | 后端对你的账号公布的模型，在会话开始时询问，最多每四小时一次，存在 `~/.pig/agent/models-store.json`。thinking 等级决定实际发出的运行时模型（`gemini-3.8-flash` 在 medium 下发的是 `gemini-3.8-flash-medium`） |
-| **图片模型** | `gemini-3.1-flash-image` 及其回退模型，走 pig 的 `generateImages` |
-| **`generate_image` 工具** | 生成图片，保存到 `.pig/generated-images/`，或工作目录内的指定路径。`referenceImages` 可随提示词附上最多四张项目内的 PNG、JPEG、WebP 或 GIF 参考图（每张不超过 10 MB） |
-| **`google_search` 工具** | 通过已登录账号做 Google Search grounding：一份带来源的简短证据摘要 |
-| **`read_url_content` 工具** | 通过 Google 的爬虫读取一个公开网页，交给模型的是 Markdown：去掉导航的正文，附带来源、这份副本是否完整、是否像登录墙或空的应用外壳。不执行 JavaScript，不读 PDF，拒绝内网和本机地址，长页面另存为私有临时文件。需要 PHP 的 `dom` 扩展（`apt install php-xml`、`dnf install php-xml`；Homebrew 和官方 Docker 镜像的 PHP 自带），缺少时会提示安装 |
-| **模型账号** | pig 统一的终端 `/accounts` 选择器与 Web「模型账号」面板管理账号、显示当前使用状态和有效期。限额进度条在 pig 的「用量」面板 |
+| `/antigravity.acp [status]` | 查看 ACP 状态、模型、思考档位、模式和会话。 |
+| `/antigravity.acp mode <default\|accept-edits\|auto\|plan>` | 切换 ACP 权限模式。 |
+| `/antigravity.acp auto-approve <on\|off>` | 切换原生权限的自动批准，默认关闭。 |
+| `/antigravity.acp commands` / `run /<命令> [参数]` | 列出官方命令和技能，或将命令发给已选中的 Antigravity Agent。 |
+| `/antigravity.acp reset` / `login` | 忘记当前 ACP 会话绑定，或启动官方登录。 |
+| `/antigravity.models` / `/antigravity.refresh` | 列出实际提供的模型和思考档位，或刷新并保存目录。 |
+| `/antigravity.usage` | 通过 `agy usage` 查看额度。pig 的 `/usage` 和网页 Usage 面板也显示同一份报告。 |
+| `/antigravity.credits [on\|off]` | 查看或显式更改官方 `~/.gemini/antigravity-cli/settings.json` 里的 `useG1Credits`。扩展不会自动启用。 |
+| `/antigravity.search [--thinking] [--url <网址>] <查询>` | 通过官方 ACP 搜索，`--url` 可重复指定。 |
+| `/antigravity.image [--ratio X:Y] [--path 文件] <提示词>` | 通过官方 ACP 生成图片，默认保存至项目内的 `.pig/generated-images/`。 |
+| `/antigravity.fetch [--raw] <网址>` | 直接读取公开 HTTP(S) 页面，不调用模型或 Google 爬虫。 |
+| `/antigravity.doctor` | 查看脱敏后的本地 ACP 诊断。 |
 
-### 命令
+`google_search`、`generate_image` 和 `read_url_content` 是可选工具。搜索和生图命令共享一个限权、空闲时关闭的 ACP 辅助会话；其他 Provider 调用搜索和生图工具时也使用它。Antigravity 对话直接用 `agy` 自带的 `search_web` 和 `image-generator`，不再套一层辅助会话。`generate_image` 最多接收四张项目相对路径的参考图 `referenceImages`。网页读取器在每次跳转检查目标 IP，只连接已检查的地址，超长输出保存到私有临时文件。
 
-| 命令 | |
+## 配置
+
+启动 pig 前设置以下环境变量。旧的 `NOAGY_` 前缀也可代替 `ANTIGRAVITY_`。
+
+| 环境变量 | 默认值与作用 |
 | --- | --- |
-| `/antigravity.usage` | 各限额池的剩余量和重置时间（pig 的 `/usage` 和 web「用量」面板里也有） |
-| `/antigravity.models [all]` | 当前目录里的模型 |
-| `/antigravity.accounts migrate` | 显式导入旧存储；通过核心 `/accounts` 管理账号 |
-| `/antigravity.refresh` | 立即向后端询问模型目录 |
-| `/antigravity.credits [on\|off]` | 账号的 Google One AI 额度余额，以及限额池用完后请求是否可以动用它。默认关闭，用户空闲时显式输入命令切换，保存到扩展自己的 `~/.pig/agent/antigravity-credits.json` 的 `useG1Credits` |
-| `/antigravity.search [--thinking] [--url <url>] <query>` | Google Search grounding |
-| `/antigravity.fetch [--raw] [--path <file>] <url>` | 像 `read_url_content` 那样读取一个网页；`--raw` 显示爬虫返回的原文，不做转换；`--path` 把整页写到工作目录内的文件里，不在界面上显示 |
-| `/antigravity.image [--ratio <w:h>] [--model <id>] [--path <file>] <prompt>` | 生成图片 |
-| `/antigravity.doctor` | 去掉敏感信息的诊断输出 |
+| `ANTIGRAVITY_ACP_BIN` | 先查 `PATH` 中的 `agy`，再查 `~/.local/bin/agy`；可覆盖程序位置。 |
+| `ANTIGRAVITY_ACP_MODE` | 默认 `default`；也可选 `accept-edits`、`auto`、`plan`。 |
+| `ANTIGRAVITY_ACP_AUTO_APPROVE` | 默认关闭。设为 `1` 自动批准原生权限。`ANTIGRAVITY_ACP_DANGEROUSLY_SKIP_PERMISSIONS` 是兼容别名。 |
+| `ANTIGRAVITY_ACP_SANDBOX` | 默认关闭；设为 `1` 启用官方沙箱。限权辅助会话始终请求官方沙箱。 |
+| `ANTIGRAVITY_ACP_ADD_DIRS` | 默认未设置；用系统路径分隔符分隔额外的工作区目录。 |
+| `ANTIGRAVITY_NO_EXTRA_TOOLS` | 设为 `1` 禁用三个可选工具，不影响对应命令。 |
+| `ANTIGRAVITY_NO_SEARCH_TOOL`、`ANTIGRAVITY_NO_IMAGE_TOOL`、`ANTIGRAVITY_NO_FETCH_TOOL` | 设为 `1` 禁用单个工具。 |
+| `ANTIGRAVITY_DEFER_TOOLS` | 默认关闭；设为 `1` 可把三个可选工具登记为延迟加载。 |
+| `ANTIGRAVITY_WEB_FETCH_MAX_CHARS` | 默认 `60000`；超过上限的完整输出保存到私有临时文件。 |
 
-额度偏好从磁盘读取并立即生效。优先级为现有环境变量覆盖、扩展自己的偏好、旧版用户 `settings.json` 额度字段、官方 CLI 设置。扩展偏好文件格式无效时关闭。项目设置不能打开额度消耗。显式用户命令仍会同步已存在且格式有效的官方 CLI 设置文件，但不再改写 pig 核心设置文件。
+## 从直连旧版升级
 
-### 环境变量
+先停止旧 pig 会话，并更新或停用其他仍直接使用 Antigravity OAuth 的扩展。用 `agy login` 重新登录。旧 `/antigravity.accounts`、账号迁移或轮换、每日 429 设置、OAuth 客户端和私有端点覆盖均未保留。账号、API Key 和 Enterprise 登录现在都在 `agy` 内管理。旧模型缓存不会使用。`pig-gemini-video` 的旧 Antigravity 路径依赖已停用的直连客户端，请改用该扩展的 Gemini API Key 路径。
 
-| 变量 | |
-| --- | --- |
-| `ANTIGRAVITY_CLIENT_ID`、`ANTIGRAVITY_CLIENT_SECRET` | 用自己的 OAuth 客户端替代内置的（见上） |
-| `ANTIGRAVITY_PROJECT_ID` | Google 没有给出 Cloud 项目时，登录所用的项目 id；不设则由账号邮箱推算出一个 |
-| `ANTIGRAVITY_USER_AGENT` | 替换请求携带的 Antigravity CLI `User-Agent`。后端只对较新的 CLI 版本展示较新的模型 |
-| `ANTIGRAVITY_BASE_URL` | 只向这一个 `https://*.googleapis.com` 端点询问目录，而不是默认的两个 |
-| `ANTIGRAVITY_CATALOG_REFRESH_INTERVAL_MS` | 已保存的目录复用多久（默认四小时；`0` 表示每次都问） |
-| `ANTIGRAVITY_NO_EXTRA_TOOLS`、`ANTIGRAVITY_NO_SEARCH_TOOL`、`ANTIGRAVITY_NO_FETCH_TOOL`、`ANTIGRAVITY_NO_IMAGE_TOOL` | 设为 `1` 时不注册对应工具；provider 和斜杠命令保留 |
-| `ANTIGRAVITY_WEB_FETCH_MAX_CHARS` | `read_url_content` 返回页面的多少个字符（默认 60000）；其余在另存的文件里 |
-| `ANTIGRAVITY_INLINE_SYSTEM` | 系统提示词放在哪里。部分面向个人用户的端点遇到超过 126 个字符的 `systemInstruction` 会回一个通用的 429，而同样的文字放进对话里多长都接受，所以默认把较长的提示词移进第一条用户消息。`1`/`true`/`on` 总是移进去，`0`/`false`/`off`（或 `ANTIGRAVITY_PROMPT_GUARD=off`）从不移 |
-| `ANTIGRAVITY_USE_CREDITS` | `1`/`0` 打开或关闭 Google One AI 额度超量，优先于设置文件 |
-| `ANTIGRAVITY_LOCATION`、`ANTIGRAVITY_ENTERPRISE_PROJECT`、`ANTIGRAVITY_USER_TIER` | Gemini Enterprise：`eu` 或 `us`（或用 `ANTIGRAVITY_ENTERPRISE=1` 表示 `global`）时，对话只发往该地区的 Business AI Code 主机，并带上许可证的 Cloud 项目 id 和等级。不会回退到普通端点，开启期间拒绝生成图片 |
-| `PIG_OFFLINE` | 设置后不再通过网络询问目录 |
+## 验证
 
-## 文件
+ACP 测试用合成子进程，不会使用官方登录：
 
-当前登录仍保存在 pig 实际使用的 `auth.json`；旁边的 `auth.json.accounts.json` 存核心管理的非当前账号。`antigravity-accounts.json` 仅作为旧账号导入来源，本扩展不再写入；请自行妥善保留或安全处置备份。`models-store.json` 存模型目录。pig 自己没有目录时，会读 pi 写的那份（`~/.pi/agent/models-store.json`）。
-
-## 开发
-
-测试对着一份 pig 检出运行：
-
-```bash
-PIG_DIR=~/path/to/pig ~/path/to/pig/vendor/bin/phpunit -c phpunit.xml
+```sh
+PIG_DIR=../pig ../pig/vendor/bin/phpunit -c phpunit.xml --filter 'AcpTest|AntigravityExtensionTest'
 ```
 
-`PIG_DIR` 默认是本包旁边的 `pig` 目录。`scripts/fetch-antigravity-models.php` 根据线上目录打印内置的回退表（需要已登录的账号，或用 `--from <保存的响应>`）。
-
-## 许可
-
-MIT，见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。
+[MIT](LICENSE)

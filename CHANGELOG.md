@@ -4,6 +4,31 @@ What changed, newest first, in pig's format: `## Unreleased` while working, `## 
 at release. The version lives in the git tag only, and follows the pi-antigravity release the port
 is in step with.
 
+## [0.17.0] - 2026-12-14
+
+Requires pig 2.0.68 or newer and the official `agy` CLI. In step with the ACP-only
+architecture of pi-antigravity 0.17.0.
+
+### Added
+
+- Run the official Antigravity agent over `agy acp --stdio` with native thinking, streamed
+  messages, persisted session resume and an authenticated MCP bridge for pig tools. Tool calls
+  stay in pig's own runner and return to the same ACP prompt across tool rounds.
+- `/antigravity.acp` manages modes, approval, official commands and session reset. Official
+  `agy models` supplies the persisted model catalogue, and `agy usage` feeds the usage command
+  as well as pig's shared terminal and web Usage views.
+
+### Changed
+
+- **Breaking:** use the official `agy` sign-in for all Antigravity work. Remove runtime support
+  for the former OAuth client, internal HTTP inference, enterprise endpoint overrides, account
+  rotation and the daily 429 guard. Old auth and model files are not used for requests; the
+  standalone catalogue script now points to `agy models`. Prefer a Gemini API key for the old
+  Antigravity path in the video companion.
+- Search and images use a scoped, idle-reaped ACP helper outside native chats. The webpage
+  reader makes bounded public HTTP requests directly, verifies and pins the IP on each hop,
+  and makes no Google crawler requests. Credit overages use the official CLI's setting only.
+
 ## [0.15.1] - 2026-12-06
 
 Requires pig 2.0.68 or newer. Compatibility patch for pi-antigravity 0.15.0.
@@ -21,6 +46,9 @@ Requires pig 2.0.68 or newer. Compatibility patch for pi-antigravity 0.15.0.
 - OAuth sign-in and renewal retain the existing store's stable account identity. Use core-managed accounts via the capability returned by registerProvider(). The old mutable Accounts store is replaced by a strict legacy-file decoder; `/antigravity.accounts migrate` imports it explicitly, never at startup. Existing current tokens and the backup are retained. Delete the extension-specific account panel and selection/removal command paths: core's shared `/accounts` UI manages all providers. Remove implicit rotation and request-time account failover.
 - Test fixtures follow pig's current usage and panel registries rather than the removed HTTP route registry; prose whitespace expectations follow the reader's existing collapse rule.
 - Quota appears in pig's common Usage panel, separate from the core Provider accounts panel; the former Antigravity account-panel renderer is removed.
+
+
+[112 more lines in file. Use offset=25 to continue]
 
 ## [0.15.0] - 2026-11-21
 

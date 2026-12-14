@@ -18,7 +18,7 @@ namespace PigAntigravity;
  *   (`AntigravityRouting`);
  * - a catalog is `{models: list<model>, routing: {public id: routing entry}}` (`AntigravityCatalog`).
  *
- * Nothing here talks to the network or to pig's registry; `Discovery` does both.
+ * Nothing here talks to the network or pig's registry; the ACP catalogue owns both.
  */
 final class Grouping
 {
@@ -587,11 +587,11 @@ final class Grouping
             $family = self::displayFamily($name);
 
             if ($family !== null && $family !== '') {
-                return self::titleCase($family) . ' (Antigravity)';
+                return self::titleCase($family);
             }
         }
 
-        return self::humanizePublicId($group['publicId']) . ' (Antigravity)';
+        return self::humanizePublicId($group['publicId']);
     }
 
     private static function titleCase(string $value): string

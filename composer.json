@@ -1,6 +1,6 @@
 {
     "name": "owner888/pig-antigravity",
-    "description": "Google Antigravity for the pig coding agent: Gemini, Claude and GPT-OSS on an Antigravity subscription — sign-in, several accounts with failover at a quota wall, a live model catalog, quota, image generation and Google Search grounding. A PHP port of pi-antigravity.",
+    "description": "Google Antigravity for pig through the official agy ACP runtime. A PHP port of pi-antigravity.",
     "type": "library",
     "license": "MIT",
     "keywords": ["pig", "pig-package", "antigravity", "gemini", "claude", "google", "coding-agent"],
@@ -11,9 +11,22 @@
         "php": ">=8.3"
     },
     "autoload": {
-        "psr-4": {
-            "PigAntigravity\\": "src/"
-        }
+        "classmap": [
+            "src/Acp/",
+            "src/Grouping.php",
+            "src/Models.php",
+            "src/Redaction.php",
+            "src/WebFetch/Document.php",
+            "src/WebFetch/DocumentLimitError.php",
+            "src/WebFetch/Fences.php",
+            "src/WebFetch/Markdown.php",
+            "src/WebFetch/Media.php",
+            "src/WebFetch/PublicUrl.php",
+            "src/WebFetch/SavedPage.php",
+            "src/WebFetch/Text.php",
+            "src/WebFetch/Turndown.php",
+            "src/WebFetch/Url.php"
+        ]
     },
     "extra": {
         "pig": {

@@ -1,0 +1,509 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PigAntigravity\Acp;
+
+use Closure;
+use Pig\Ai\Model;
+use Pig\Ai\Tool;
+use Pig\Async\AbortSignal;
+use Pig\CodingAgent\Extensions\ExtensionContext;
+use Pig\CodingAgent\RegisteredMcpServer;
+use PigAntigravity\Redaction;
+use RuntimeException;
+use Throwable;
+
+/** Owns one official ACP agent session and the bridge exported to that session. */
+final class Session
+{
+    private ?Client $client = null;
+    private ?string $id = null;
+    private ?string $cwd = null;
+    private ?string $signature = null;
+    private ?string $resumeId = null;
+    private ?string $runtimeModel = null;
+    private ?string $thought = null;
+    private ?string $version = null;
+    private ?string $tier = null;
+    private ?Turn $turn = null;
+    private ?ExtensionContext $context = null;
+    private array $config = [];
+    private array $models = [];
+    private array $commands = [];
+    private int $syncedTurns = 0;
+    private int $toolCount = 0;
+    private string $mode;
+    private bool $autoApprove;
+    private readonly Bridge $bridge;
+
+    /** @param Closure(): list<RegisteredMcpServer> $mcpServers */
+    public function __construct(
+        private readonly Closure $mcpServers,
+        private readonly Closure $persist,
+        private readonly Catalog $catalog,
+    ) {
+        $mode = Cli::env('ACP_MODE');
+        $this->mode = in_array($mode, Cli::MODES, true) ? $mode : 'default';
+        $this->autoApprove = Cli::enabled('ACP_AUTO_APPROVE') || Cli::enabled('ACP_DANGEROUSLY_SKIP_PERMISSIONS');
+        $this->bridge = new Bridge(fn (string $name, array $arguments): array => (
+            $this->turn ?? throw new RuntimeException('No active Antigravity ACP prompt')
+        )->tool($name, $arguments));
+    }
+
+    public function context(ExtensionContext $context): void
+    {
+        $this->context = $context;
+    }
+
+    public function assertOwner(?string $hostSessionId): void
+    {
+        $bound = $this->context?->sessionManager?->getSessionId();
+        if ($bound !== null && $hostSessionId !== $bound) {
+            throw new RuntimeException('Antigravity ACP cannot share an agent session across pig conversations.');
+        }
+    }
+
+    public function restore(?string $id): void    {
+        $this->resumeId = $id;
+    }
+
+    public function snapshot(): array
+    {
+        return [
+            'alive' => $this->client?->alive() === true,
+            'sessionId' => $this->id ?? $this->resumeId,
+            'mode' => $this->mode,
+            'autoApprove' => $this->autoApprove,
+            'model' => $this->runtimeModel,
+            'thoughtLevel' => $this->thought,
+            'models' => $this->models,
+            'commands' => $this->commands,
+            'agentVersion' => $this->version,
+            'tier' => $this->tier,
+            'toolsBridged' => $this->toolCount,
+        ];
+    }
+
+    public function turn(): ?Turn
+    {
+        return $this->turn;
+    }
+
+    public function begin(array $blocks, int $count, ?AbortSignal $signal): Turn
+    {
+        $turn = $this->turn = new Turn(
+            $this->client ?? throw new RuntimeException('Antigravity ACP is not running'),
+            $this->id ?? throw new RuntimeException('No Antigravity ACP session'),
+            $count,
+            $signal,
+        );
+        $this->context?->ui->setWorkingMessage('Antigravity ACP');
+        $turn->start($blocks);
+
+        return $turn;
+    }
+
+    public function end(Turn $turn, bool $synced): void
+    {
+        if ($this->turn === $turn) {
+            $this->turn = null;
+            if ($synced) {
+                $this->syncedTurns = $turn->userTurns;
+            }
+            $this->context?->ui->setWorkingMessage();
+        }
+    }
+
+    public function syncedTurns(): int
+    {
+        return $this->syncedTurns;
+    }
+
+    /** @param list<Tool> $tools true when a fresh agent needs prior context */
+    public function ensure(array $tools = [], ?AbortSignal $signal = null): bool
+    {
+        $signal?->throwIfAborted();
+        $cwd = $this->context?->cwd ?? getcwd();
+        if ($cwd === false) {
+            throw new RuntimeException('Could not determine the Antigravity workspace');
+        }
+        $tools = array_values(array_filter($tools, static fn (Tool $tool): bool => !in_array($tool->name, ['google_search', 'generate_image'], true)));
+        $names = array_map(static fn (Tool $tool): string => $tool->name, $tools);
+        $sorted = $names;
+        sort($sorted);
+        $signature = implode(',', $sorted);
+        if ($this->client?->alive() && $this->id !== null && $cwd === $this->cwd && ($signature === $this->signature || $tools === [])) {
+            $this->bridge->setTools($tools);
+            $this->toolCount = count($tools);
+            return false;
+        }
+        if ($this->id !== null && $this->client?->alive()) {
+            $this->reset();
+        }
+        if ($this->client?->alive() !== true) {
+            $this->bridge->close();
+            $this->id = null;
+            $this->client?->close();
+            $client = new Client(Cli::transport($cwd, $this->autoApprove), $this->update(...), $this->permission(...));
+            try {
+                $init = $client->initialize($signal);
+            } catch (Throwable $error) {
+                $client->close();
+                throw $error;
+            }
+            $this->client = $client;
+            $this->version = $init['agentInfo']['version'] ?? null;
+        }
+
+        $servers = self::servers(($this->mcpServers)());
+        if ($tools !== []) {
+            $this->bridge->setTools($tools);
+            array_unshift($servers, $this->bridge->descriptor());
+        }
+        $params = ['cwd' => $cwd, 'mcpServers' => $servers];
+        $resume = $this->resumeId;
+        if ($resume !== null) {
+            try {
+                $reply = $this->client->request('session/load', ['sessionId' => $resume, ...$params], $signal);
+            } catch (Throwable $error) {
+                $signal?->throwIfAborted();
+                if (Cli::accountRefused($error)) {
+                    throw $error;
+                }
+                // Upstream starts fresh if a saved session is no longer loadable.
+                $this->context?->ui->notify('Could not resume Antigravity: ' . Redaction::redactSecrets($error->getMessage()), 'warning');
+                $resume = null;
+            }
+        }
+        if ($resume === null) {
+            if ($tools !== []) {
+                $params['_meta']['antigravity']['systemPrompt']['append'] =
+                    'You are running inside pig. Its native tools are on MCP server "pig": ' . implode(', ', $names) . ".\n"
+                    . 'Prefer these tools through call_mcp_tool with ServerName "pig" over overlapping built-in file and shell tools. '
+                    . 'For web search and image generation use the native search_web tool and image-generator subagent.';
+            }
+            $reply = $this->client->request('session/new', $params, $signal);
+        }
+
+        $id = $reply['sessionId'] ?? $resume;
+        if (!is_string($id) || $id === '') {
+            throw new RuntimeException('Antigravity ACP returned no session ID');
+        }
+        $this->id = $this->resumeId = $id;
+        $this->cwd = $cwd;
+        $this->signature = $signature;
+        $this->toolCount = count($tools);
+        $this->models = $reply['models']['availableModels'] ?? [];
+        $this->runtimeModel = $reply['models']['currentModelId'] ?? null;
+        $this->tier = $reply['_meta']['antigravity']['tier']['name'] ?? null;
+        $requested = $resume !== null ? ($reply['modes']['currentModeId'] ?? $this->mode) : $this->mode;
+        $this->ingest($reply['configOptions'] ?? []);
+        if (in_array($requested, Cli::MODES, true)) {
+            $this->setMode($requested, $signal);
+        }
+        if ($resume === null) {
+            ($this->persist)($id, $cwd, $this->context);
+        }
+        $this->badge();
+
+        return $resume === null;
+    }
+
+    public function select(Model $model, ?string $thinking, ?AbortSignal $signal = null): string
+    {
+        if ($this->id === null || $this->client?->alive() !== true) {
+            return $model->id;
+        }
+        $thinking ??= $this->context?->thinkingLevel()?->value;
+        $modelOption = $this->option('model');
+        $base = preg_replace('/-(?:extra-low|extra-high|xhigh|thinking|minimal|medium|high|low)$/', '', $model->id);
+        if ($modelOption !== null && ($choices = self::values($modelOption)) !== []) {
+            $target = in_array($model->id, $choices, true) ? $model->id : $base;
+            if (in_array($target, $choices, true) && $target !== $this->runtimeModel) {
+                $this->setOption($modelOption['id'], $target, $signal);
+                $this->runtimeModel = $target;
+            }
+            $thought = $this->option('thought_level');
+            $values = self::values($thought ?? []);
+            $fallback = match ($thinking) {
+                'off' => ['low', 'minimal', 'medium'],
+                'minimal', 'low' => ['low', 'medium'],
+                'medium' => ['medium', 'low', 'high'],
+                'high' => ['high', 'medium', 'xhigh'],
+                'xhigh', 'max' => ['xhigh', 'high', 'medium'],
+                default => [],
+            };
+            foreach (array_filter([$thinking, ...$fallback]) as $value) {
+                if (in_array($value, $values, true)) {
+                    if ($value !== $this->thought) {
+                        $this->setOption($thought['id'], $value, $signal);
+                        $this->thought = $value;
+                    }
+                    break;
+                }
+            }
+        } else {
+            $target = $this->catalog->runtimeId($model->id, $thinking);
+            $ids = array_column($this->models, 'modelId');
+            if ($ids !== [] && !in_array($target, $ids, true)) {
+                foreach ($ids as $id) {
+                    if ($id === $model->id || str_starts_with($id, $base . '-')) {
+                        $target = $id;
+                        break;
+                    }
+                }
+            }
+            if ($target !== $this->runtimeModel) {
+                $this->client->request('session/set_model', ['sessionId' => $this->id, 'modelId' => $target], $signal);
+                $this->runtimeModel = $target;
+            }
+        }
+
+        $modelId = $this->runtimeModel ?? $model->id;
+        return $this->thought === null ? $modelId : "{$modelId} ({$this->thought})";
+    }
+
+    public function setMode(string $mode, ?AbortSignal $signal = null): void
+    {
+        if (!in_array($mode, Cli::MODES, true)) {
+            throw new RuntimeException('Unknown Antigravity ACP mode');
+        }
+        if ($this->id !== null && $this->client?->alive()) {
+            $option = $this->option('mode');
+            if ($option !== null && ($option['currentValue'] ?? null) !== $mode) {
+                $this->setOption($option['id'], $mode, $signal);
+            } elseif ($option === null && ($mode !== 'default' || $this->mode !== 'default')) {
+                $this->client->request('session/set_mode', ['sessionId' => $this->id, 'modeId' => $mode], $signal);
+            }
+        }
+        $this->mode = $mode;
+        $this->badge();
+    }
+
+    public function setAutoApprove(bool $value): void
+    {
+        if ($this->autoApprove && !$value && $this->client !== null) {
+            // A child started with --dangerously-skip-permissions cannot revoke that flag in place.
+            $saved = $this->id ?? $this->resumeId;
+            $this->reset();
+            $this->restore($saved);
+        }
+        $this->autoApprove = $value;
+        $this->badge();
+    }
+
+    public function reset(bool $forgetSaved = false): void
+    {
+        $id = $this->id;
+        $this->id = $this->resumeId = null;
+        $this->syncedTurns = $this->toolCount = 0;
+        $this->runtimeModel = $this->thought = $this->tier = null;
+        $this->config = $this->models = $this->commands = [];
+        try {
+            $this->turn?->cancel('Antigravity ACP session reset');
+            if ($id !== null && $this->client?->alive()) {
+                try {
+                    $this->client->request('session/close', ['sessionId' => $id], timeout: 3.0);
+                } catch (Throwable $error) {
+                    // The close method is optional. Dropping the process closes its stream too.
+                    $this->context?->ui->notify(Redaction::redactSecrets($error->getMessage()), 'warning');
+                }
+            }
+        } finally {
+            $this->turn = null;
+            $this->bridge->close();
+            $this->client?->close();
+            $this->client = null;
+            $this->badge();
+        }
+
+        if ($forgetSaved) {
+            ($this->persist)(null, $this->context?->cwd, $this->context);
+        }
+    }
+
+    private function update(array $notification): void
+    {
+        $id = $notification['sessionId'] ?? null;
+        // Some agents announce commands/config immediately before replying to session/new.
+        if (!is_string($id) || ($this->id !== null && $this->id !== $id)) {
+            return;
+        }
+        $update = $notification['update'] ?? [];
+        $kind = $update['sessionUpdate'] ?? null;
+        if ($kind === 'available_commands_update' && is_array($update['availableCommands'] ?? null)) {
+            $this->commands = $update['availableCommands'];
+        } elseif ($kind === 'config_option_update' && is_array($update['configOptions'] ?? null)) {
+            $this->ingest($update['configOptions']);
+        } elseif ($kind === 'current_mode_update' && in_array($update['currentModeId'] ?? null, Cli::MODES, true)) {
+            $this->mode = $update['currentModeId'];
+            $this->badge();
+        }
+        if ($this->turn === null || $this->turn->id !== $id) {
+            return;
+        }
+
+        if (in_array($kind, ['agent_message_chunk', 'agent_thought_chunk'], true) && is_string($text = $update['content']['text'] ?? null)) {
+            $this->turn->chunk($kind === 'agent_thought_chunk' ? 'thinking' : 'text', self::clean($text));
+        } elseif (in_array($kind, ['tool_call', 'tool_call_update'], true) && !$this->internalCall($update)) {
+            $title = (string) ($update['title'] ?? $update['name'] ?? '');
+            if ($title !== '') {
+                $this->context?->ui->setWorkingMessage('Antigravity: ' . self::clean($title));
+            }
+        } elseif ($kind === 'plan' && is_array($update['entries'] ?? null)) {
+            $lines = [];
+            foreach ($update['entries'] as $entry) {
+                if (is_string($entry['content'] ?? null)) {
+                    $lines[] = self::clean((string) ($entry['status'] ?? '')) . ' ' . self::clean($entry['content']);
+                }
+            }
+            $this->context?->ui->setWidget('antigravity.plan', $lines);
+        }
+    }
+
+    private function badge(): void
+    {
+        $this->context?->ui->setStatus(
+            'antigravity.acp',
+            $this->client?->alive() === true ? 'agy-acp' . ($this->autoApprove ? ':auto-approve' : ($this->mode === 'default' ? '' : ':' . $this->mode)) : null,
+        );
+        if ($this->client === null) {
+            $this->context?->ui->setWidget('antigravity.plan', null);
+            $this->context?->ui->setWorkingMessage();
+        }
+    }
+
+    private function permission(array $params): ?string
+    {
+        if (!is_string($params['sessionId'] ?? null) || $params['sessionId'] !== $this->id
+            || $this->turn === null || $this->turn->hostSignal?->aborted()) {
+            return null;
+        }
+        $options = $params['options'] ?? [];
+        if ($this->autoApprove || $this->internalCall($params['toolCall'] ?? [])) {
+            foreach (['allow_once', 'allow_always'] as $kind) {
+                foreach ($options as $option) {
+                    if (($option['kind'] ?? null) === $kind) {
+                        return $option['optionId'] ?? null;
+                    }
+                }
+            }
+            return null;
+        }
+        if ($this->context?->hasUi !== true) {
+            return null;
+        }
+        $labels = [];
+        foreach ($options as $option) {
+            $labels[self::clean((string) $option['name']) . ' [' . $option['optionId'] . ']'] = $option['optionId'];
+        }
+        $title = self::clean((string) ($params['toolCall']['title'] ?? 'Allow Antigravity action?'));
+        $choice = $this->context->ui->select($title, array_keys($labels), ['signal' => $this->turn->hostSignal]);
+        return $choice === null ? null : ($labels[$choice] ?? null);
+    }
+
+    private function internalCall(array $call): bool
+    {
+        $name = strtolower((string) ($call['name'] ?? ''));
+        $input = $call['args'] ?? $call['rawInput'] ?? [];
+        if (!is_array($input)) {
+            return false;
+        }
+        if ($name === 'call_mcp_tool' && ($input['ServerName'] ?? $input['serverName'] ?? null) === Bridge::NAME) {
+            return true;
+        }
+        // agy 1.5 also identifies MCP actions by their projected title, not a name field.
+        $title = (string) ($call['title'] ?? '');
+        if (($call['kind'] ?? null) === 'other'
+            && preg_match('/\A(?:Run )?mcp_' . Bridge::NAME . '_([a-zA-Z0-9_-]+)\z/', $title, $match) === 1) {
+            return $this->bridge->hasTool($match[1]);
+        }
+        if ($name === 'read_file') {
+            $path = $input['Path'] ?? $input['path'] ?? $call['locations'][0]['path'] ?? null;
+            $home = getenv('HOME') ?: getenv('USERPROFILE');
+            if (is_string($path) && $home !== false) {
+                $real = realpath($path);
+                $root = realpath($home . '/.gemini');
+                return $real !== false && $root !== false
+                    && str_starts_with($real, $root . DIRECTORY_SEPARATOR)
+                    && str_contains(str_replace('\\', '/', $real), '/mcp/' . Bridge::NAME . '/')
+                    && str_ends_with($real, '.json');
+            }
+        }
+        return false;
+    }
+
+    private function ingest(array $config): void
+    {
+        if ($config === []) {
+            return;
+        }
+        $this->config = $config;
+        $this->runtimeModel = $this->option('model')['currentValue'] ?? $this->runtimeModel;
+        $this->thought = $this->option('thought_level')['currentValue'] ?? $this->thought;
+    }
+
+    private function option(string $id): ?array
+    {
+        foreach ($this->config as $option) {
+            if (($option['id'] ?? null) === $id || ($option['category'] ?? null) === $id) {
+                return $option;
+            }
+        }
+        return null;
+    }
+
+    private static function values(array $option): array
+    {
+        return array_column($option['options'] ?? [], 'value');
+    }
+
+    private function setOption(string $id, string $value, ?AbortSignal $signal): void
+    {
+        $reply = $this->client?->request('session/set_config_option', [
+            'sessionId' => $this->id, 'configId' => $id, 'value' => $value,
+        ], $signal);
+        $this->ingest($reply['configOptions'] ?? []);
+    }
+
+    /** @param list<RegisteredMcpServer> $entries */
+    private static function servers(array $entries): array
+    {
+        $servers = [];
+        foreach ($entries as $entry) {
+            $cfg = $entry->config;
+            if ($entry->name === Bridge::NAME) {
+                continue;
+            }
+            if (isset($cfg['command'])) {
+                $servers[] = [
+                    'name' => $entry->name, 'command' => $cfg['command'], 'args' => $cfg['args'] ?? [],
+                    'env' => self::pairs($cfg['env'] ?? []),
+                ];
+            } elseif (isset($cfg['url'])) {
+                $servers[] = [
+                    'type' => 'http', 'name' => $entry->name, 'url' => $cfg['url'],
+                    'headers' => self::pairs($cfg['headers'] ?? []),
+                ];
+            }
+        }
+        return $servers;
+    }
+
+    private static function pairs(array $values): array
+    {
+        $pairs = [];
+        foreach ($values as $name => $value) {
+            if (is_string($name) && is_string($value)) {
+                $pairs[] = ['name' => $name, 'value' => $value];
+            }
+        }
+        return $pairs;
+    }
+
+    public static function clean(string $text): string
+    {
+        return preg_replace('/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/', '', $text) ?? $text;
+    }
+}

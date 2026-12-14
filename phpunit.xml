@@ -9,12 +9,12 @@
          cacheDirectory=".phpunit.cache">
     <testsuites>
         <testsuite name="unit">
-            <directory>tests/Unit</directory>
+            <file>tests/Unit/AcpTest.php</file>
+            <file>tests/Unit/AntigravityExtensionTest.php</file>
+            <file>tests/Unit/AntigravityReaderFoundationsTest.php</file>
         </testsuite>
     </testsuites>
-    <extensions>
-        <bootstrap class="PigAntigravity\Test\ResetsDailyLimits"/>
-    </extensions>
+
     <source>
         <include>
             <directory>src</directory>

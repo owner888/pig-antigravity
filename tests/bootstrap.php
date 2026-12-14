@@ -47,7 +47,11 @@ $_ENV['HOME'] = $_SERVER['HOME'] = $home;
 
 // What decides credits and enterprise routing is read from the environment first; the machine's
 // own must not decide a test.
-foreach (['USE_CREDITS', 'USE_G1_CREDITS', 'LOCATION', 'ENTERPRISE', 'ENTERPRISE_PROJECT', 'USER_TIER'] as $name) {
+foreach ([
+    'ACP_BIN', 'ACP_MODE', 'ACP_AUTO_APPROVE', 'ACP_DANGEROUSLY_SKIP_PERMISSIONS', 'ACP_SANDBOX', 'ACP_ADD_DIRS',
+    'NO_EXTRA_TOOLS', 'NO_SEARCH_TOOL', 'NO_IMAGE_TOOL', 'NO_FETCH_TOOL', 'DEFER_TOOLS', 'WEB_FETCH_MAX_CHARS',
+    'USE_CREDITS', 'USE_G1_CREDITS', 'LOCATION', 'ENTERPRISE', 'ENTERPRISE_PROJECT', 'USER_TIER',
+] as $name) {
     putenv("ANTIGRAVITY_{$name}");
     putenv("NOAGY_{$name}");
 }
