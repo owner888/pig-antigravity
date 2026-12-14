@@ -20,6 +20,13 @@ The extension registers a Provider; [`pig-agy`](https://github.com/owner888/pig-
 
 ACP can request pig's active tools over an authenticated, per-session loopback MCP bridge. Tool calls go through the native pig runner, including validation, hooks and rendering. Native Antigravity tools still run in `agy`; pig shows status-only tool cards in terminal and web transcripts without recording raw arguments or output. Each pig tool keeps its own card, not a duplicate ACP observation. Approvals are interactive by default and are denied in headless mode unless explicitly configured. Registered MCP servers are forwarded to the official Agent.
 
+With pig 2.0.81 or newer, confirming deletion of a local JSONL session also deletes its explicitly
+linked Antigravity conversations through the official CLI. Both the pig session ID and its
+canonical file path must match, so deleting a fork or an imported copy cannot delete the
+original conversation. External deletion can be permanent even when pig moves its local file
+to the trash. If official cleanup fails, pig keeps the local session so you can retry. Links
+saved before v0.17.3 still resume but are not deleted automatically.
+
 ## Commands
 
 Run `/handoff` **before** switching models to ask the current model to write a short `handoff.md`.

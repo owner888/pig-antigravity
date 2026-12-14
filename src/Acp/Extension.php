@@ -26,7 +26,7 @@ use Throwable;
 
 final class Extension
 {
-    private const string BINDING = 'antigravity-acp-session';
+    private const string LEGACY_BINDING = 'antigravity-acp-session';
     private readonly Catalog $catalog;
     private readonly Session $session;
     private readonly Provider $provider;
@@ -59,6 +59,7 @@ final class Extension
             replacesModels: true,
         ));
         $this->pig->registerUsage('antigravity', 'Antigravity', static fn () => Usage::fetch());
+        $this->pig->registerSessionDeletionHandler(ConversationDeletion::BINDING, ConversationDeletion::delete(...));
 
         $this->pig->on('session_start', function ($event, ExtensionContext $ctx): void {
             $this->session->context($ctx);
@@ -113,25 +114,44 @@ final class Extension
 
     private function saved(ExtensionContext $ctx): ?string
     {
-        if ($this->pig->isIncognito()) {
+        $store = $ctx->sessionManager;
+        if ($store === null || $this->pig->isIncognito()) {
             return null;
         }
-        foreach (array_reverse($ctx->sessionManager?->getEntries() ?? []) as $entry) {
+        foreach (array_reverse($store->getEntries()) as $entry) {
             $custom = $entry->message;
-            if ($custom instanceof CustomEntry && $custom->customType === self::BINDING
-                && is_array($custom->data) && ($custom->data['cwd'] ?? null) === $ctx->cwd) {
-                return is_string($custom->data['sessionId'] ?? null) ? $custom->data['sessionId'] : null;
+            if (!$custom instanceof CustomEntry || !in_array($custom->customType, [ConversationDeletion::BINDING, self::LEGACY_BINDING], true)
+                || !is_array($custom->data) || ($custom->data['cwd'] ?? null) !== $ctx->cwd) {
+                continue;
             }
+            if ($custom->customType === ConversationDeletion::BINDING
+                && !ConversationDeletion::owns($custom->data, $store->getSessionId(), realpath($store->getSessionFile()) ?: null)) {
+                // A fork or imported copy does not own the original ACP conversation.
+                return null;
+            }
+            return is_string($custom->data['sessionId'] ?? null) ? $custom->data['sessionId'] : null;
         }
         return null;
     }
 
     private function persist(?string $id, ?string $cwd, ?ExtensionContext $ctx): void
     {
-        $hostId = $ctx?->sessionManager?->getSessionId();
-        if ($hostId !== null && !$this->pig->isIncognito()) {
-            $this->pig->appendEntry(self::BINDING, ['sessionId' => $id, 'cwd' => $cwd], persist: true, expectedSessionId: $hostId);
+        $store = $ctx?->sessionManager;
+        if ($store === null || $this->pig->isIncognito()) {
+            return;
         }
+
+        $file = $store->getSessionFile();
+        $data = ['sessionId' => $id, 'cwd' => $cwd];
+        $type = self::LEGACY_BINDING;
+        // A SQL session can resume ACP but must never authorize cleanup using the server's CLI.
+        if (str_ends_with($file, '.jsonl')) {
+            $type = ConversationDeletion::BINDING;
+            $data['pigSessionId'] = $store->getSessionId();
+            $data['pigSessionFile'] = $file;
+        }
+
+        $this->pig->appendEntry($type, $data, persist: true, expectedSessionId: $store->getSessionId());
     }
 
     private function commands(): void

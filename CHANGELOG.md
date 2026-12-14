@@ -4,6 +4,14 @@ What changed, newest first, in pig's format: `## Unreleased` while working, `## 
 at release. The version lives in the git tag only, and follows the pi-antigravity release the port
 is in step with.
 
+## [0.17.3] - 2026-12-14
+
+### Added
+
+- Delete new, explicitly linked Antigravity conversations through the official CLI when a user
+  confirms deletion of their owning local JSONL session. Requires pig 2.0.81. A failed cleanup keeps
+  the local session; older bindings remain resumable but are not automatically deleted.
+
 ## [0.17.2] - 2026-12-14
 
 ### Added

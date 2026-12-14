@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 // Synthetic official CLI. Never imports auth, opens the network, or starts another process.
 $args = array_slice($argv, 1);
+$fixtureId = '00000000-0000-4000-8000-00000000ac01';
+if ($args === ['conversations', 'clean', '--yes', $fixtureId]) {
+    $log = getenv('ANTIGRAVITY_FIXTURE_CLEAN_LOG');
+    exit(is_string($log) && file_put_contents($log, $fixtureId . "\n", FILE_APPEND) !== false ? 0 : 2);
+}
 if ($args === ['models']) {
     echo "gemini-4-neon-low\tGemini 4 Neon (Low)\ngemini-4-neon-high\tGemini 4 Neon (High)\n";
     exit(0);
@@ -24,7 +29,7 @@ $update = static fn (string $session, array $update) => $send(['method' => 'sess
 $chunk = static fn (string $session, string $text, string $kind = 'agent_message_chunk') => $update($session, [
     'sessionUpdate' => $kind, 'content' => ['type' => 'text', 'text' => $text],
 ]);
-$id = 'fixture-session';
+$id = $fixtureId;
 $servers = [];
 $mode = 'default';
 $config = static fn (string $mode): array => [

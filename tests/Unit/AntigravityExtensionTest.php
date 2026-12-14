@@ -13,6 +13,7 @@ use Pig\CodingAgent\Packages\PackageManager;
 use Pig\CodingAgent\Prompt\SlashCommands;
 use Pig\CodingAgent\Settings;
 use PigAntigravity\Acp\Cli;
+use PigAntigravity\Acp\ConversationDeletion;
 use PigAntigravity\Acp\Login;
 use PigAntigravity\Acp\Provider;
 
@@ -23,6 +24,7 @@ final class AntigravityExtensionTest extends TestCase
     {
         ProviderRegistry::forget();
         ExtensionApi::forgetUsageSources();
+        ExtensionApi::forgetSessionDeletionHandlers();
     }
 
     public function testThePackageLoadsHandoffAsARegularPromptTemplate(): void
@@ -60,6 +62,8 @@ final class AntigravityExtensionTest extends TestCase
         self::assertSame(Cli::BASE_URL, $provider->models[0]->baseUrl);
         self::assertArrayHasKey('antigravity.acp', $api->commands());
         self::assertArrayNotHasKey('antigravity.accounts', $api->commands());
+        self::assertArrayHasKey(ConversationDeletion::BINDING, ExtensionApi::sessionDeletionHandlers());
+        self::assertArrayNotHasKey('antigravity-acp-session', ExtensionApi::sessionDeletionHandlers());
         self::assertEqualsCanonicalizing(['google_search', 'generate_image', 'read_url_content'], array_map(static fn ($tool): string => $tool->name, $api->tools()));
     }
 }

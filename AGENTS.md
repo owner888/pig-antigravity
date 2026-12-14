@@ -20,7 +20,9 @@ This is a pig **Provider** backed by the official Antigravity harness, not a raw
   any subprocess launch-time permission bypass.
 - A cold ACP session may receive upstream's bounded history handoff. Do not replay the system
   prompt, tool results or arbitrary extension messages.
-- `/handoff` is a pig prompt template added at the developer's request. It asks the current
+- Linked deletion uses pig's confirmed local-session deletion hook and official `agy conversations
+  clean` only for complete IDs owned by that pig session's ID and canonical file path. Legacy bindings can resume but never
+  gain deletion authority. Do not use age filters, broad cleanup, or delete on closing a connection.- `/handoff` is a pig prompt template added at the developer's request. It asks the current
   model to write a local note; it must not switch models, forward history, or start an ACP session.
 - Search and image slash commands share an idle-reaped, sandboxed helper. It receives no host
   tools or registered MCP servers and approves only its task's native tools.

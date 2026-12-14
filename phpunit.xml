@@ -12,6 +12,7 @@
             <file>tests/Unit/AcpTest.php</file>
             <file>tests/Unit/AntigravityExtensionTest.php</file>
             <file>tests/Unit/AntigravityReaderFoundationsTest.php</file>
+            <file>tests/Unit/ConversationDeletionTest.php</file>
         </testsuite>
     </testsuites>
 

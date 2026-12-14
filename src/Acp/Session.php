@@ -174,6 +174,9 @@ final class Session
         if ($resume !== null) {
             try {
                 $reply = $this->client->request('session/load', ['sessionId' => $resume, ...$params], $signal);
+                if (($reply['sessionId'] ?? $resume) !== $resume) {
+                    throw new RuntimeException('Antigravity ACP loaded a different conversation');
+                }
             } catch (Throwable $error) {
                 $signal?->throwIfAborted();
                 if (Cli::accountRefused($error)) {
