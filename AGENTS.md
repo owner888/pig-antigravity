@@ -12,6 +12,9 @@ This is a pig **Provider** backed by the official Antigravity harness, not a raw
 - Host tools go through a session-scoped, bearer-authenticated loopback MCP bridge into pig's
   ordinary tool loop. Never execute a tool or render its result directly from the HTTP handler.
   Keep one ACP prompt suspended across native tool rounds and return real tool results by call ID.
+- Unlike upstream's working status, native agy tool observations use pig's durable display-only
+  cards, as the developer requested. Never store raw arguments or results from an observation and
+  never draw a second card for a host-bridge tool.
 - Manage modes and permission replies through ACP. Reject unsolicited permission requests and
   never synthesize a choice not offered by the Agent. Turning off auto-approve must also revoke
   any subprocess launch-time permission bypass.

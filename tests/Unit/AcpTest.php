@@ -21,6 +21,12 @@ use Pig\Ai\UserMessage;
 use Pig\Ai\Utils\Transcript;
 use Pig\Async\AbortController;
 use Pig\Async\Async;
+use Pig\CodingAgent\CodingAgent;
+use Pig\CodingAgent\Extensions\ExtensionContext;
+use Pig\CodingAgent\Extensions\ExtensionToolExecutionRenderer;
+use Pig\CodingAgent\Rpc\RpcToolExecutionRenderer;
+use Pig\CodingAgent\Session\CustomMessage;
+use Pig\CodingAgent\Session\ToolExecutionRecord;
 use PigAntigravity\Acp\Catalog;
 use PigAntigravity\Acp\Cli;
 use PigAntigravity\Acp\Credits;
@@ -62,6 +68,8 @@ final class AcpTest extends TestCase
         Async::run(function (): void {
             $catalog = new Catalog();
             $session = new Session(static fn (): array => [], static function (): void {}, $catalog);
+            $events = $records = [];
+            $session->context(self::cardContext($events, $records));
             $provider = new Provider($session);
             $user = new UserMessage('use the tool');
             $tool = new Tool('fixture_tool', 'Echo the input', [
@@ -78,12 +86,35 @@ final class AcpTest extends TestCase
                 $call = $first->content[1];
                 self::assertInstanceOf(ToolCall::class, $call);
                 self::assertSame(['text' => 'echoed'], $call->arguments);
+                self::assertSame(
+                    ['tool_execution_start', 'tool_execution_update', 'tool_execution_update'],
+                    array_column($events, 'type'),
+                    'The native card starts before pig runs its own tool, which gets no observation card.',
+                );
+                self::assertSame('agy/Search documentation', $events[0]['toolName']);
+                self::assertSame('Status: in_progress', $events[2]['partialResult']['content'][0]['text']);
+                self::assertSame([], $records, 'The native card stays open across the pig tool round.');
                 $result = new ToolResultMessage($call->id, $call->name, [new TextContent('host result')]);
                 $second = $provider->stream($model, Transcript::normalizeContext(new Context([$user, $first, $result], tools: [$tool, $image])), $opts)->result()->await();
                 self::assertSame(StopReason::Stop, $second->stopReason, $second->errorMessage ?? '');
                 self::assertSame('answer host result (1, high)', $second->content[0]->text);
                 self::assertSame(5, $second->usage->output);
                 self::assertSame('plan', $session->snapshot()['commands'][0]['name']);
+                self::assertCount(4, $events, 'A repeated completion and a late host update must not render more cards.');
+                self::assertSame('tool_execution_end', $events[3]['type']);
+                self::assertSame($events[0]['toolCallId'], $events[3]['toolCallId']);
+                self::assertFalse($events[3]['isError']);
+                self::assertSame([], (array) $events[0]['args']);
+                self::assertCount(1, $records);
+                self::assertSame([], CodingAgent::toLlm($records));
+                self::assertStringNotContainsString('fixture payload not for display', json_encode([$events, $records], JSON_THROW_ON_ERROR));
+                $replayed = [];
+                self::assertTrue(ToolExecutionRecord::replay($records[0], new RpcToolExecutionRenderer(
+                    static function (array $event) use (&$replayed): void {
+                        $replayed[] = $event;
+                    },
+                )));
+                self::assertEquals([$events[0], $events[3]], $replayed);
             } finally {
                 $session->reset();
             }
@@ -118,6 +149,8 @@ final class AcpTest extends TestCase
         Async::run(function (): void {
             $catalog = new Catalog();
             $session = new Session(static fn (): array => [], static function (): void {}, $catalog);
+            $events = $records = [];
+            $session->context(self::cardContext($events, $records));
             $provider = new Provider($session);
             $signal = new AbortController();
             try {
@@ -135,9 +168,55 @@ final class AcpTest extends TestCase
                 self::assertSame(StopReason::Aborted, $message->stopReason);
                 self::assertStringContainsString('stopped by user', $message->errorMessage ?? '');
                 self::assertNull($session->turn());
+                self::assertCount(1, $records);
+                self::assertCount(3, $events);
+                self::assertSame('Status: cancelled', $events[2]['result']['content'][0]['text']);
+                self::assertTrue($events[2]['isError']);
             } finally {
                 $session->reset();
             }
+        });
+    }
+
+    public function testNativePermissionRefusalFinishesTheStatusCardOnce(): void
+    {
+        Async::run(function (): void {
+            $catalog = new Catalog();
+            $session = new Session(static fn (): array => [], static function (): void {}, $catalog);
+            $events = $records = [];
+            $session->context(self::cardContext($events, $records));
+            try {
+                $provider = new Provider($session);
+                $stream = $provider->stream(
+                    $catalog->initial()[0],
+                    Transcript::normalizeContext(new Context([new UserMessage('fixture permission request')])),
+                    new SimpleStreamOptions(),
+                );
+                $message = $stream->result()->await();
+                self::assertSame(StopReason::Stop, $message->stopReason, $message->errorMessage ?? '');
+                self::assertSame('cancelled', $message->content[0]->text, 'The no-op UI rejects permission.');
+                self::assertSame(['tool_execution_start', 'tool_execution_end'], array_column($events, 'type'));
+                self::assertSame('Status: denied', $events[1]['result']['content'][0]['text']);
+                self::assertCount(1, $records);
+            } finally {
+                $session->reset();
+            }
+        });
+    }
+
+    private static function cardContext(array &$events, array &$records): ExtensionContext
+    {
+        return new ExtensionContext(getcwd(), hasUi: true, toolExecutionRenderer: static function (bool $persist) use (&$events, &$records): ExtensionToolExecutionRenderer {
+            self::assertTrue($persist);
+            return new ExtensionToolExecutionRenderer(
+                new RpcToolExecutionRenderer(static function (array $event) use (&$events): void {
+                    $events[] = $event;
+                }),
+                static fn (): bool => true,
+                static function (CustomMessage $record) use (&$records): void {
+                    $records[] = $record;
+                },
+            );
         });
     }
 

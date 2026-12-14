@@ -4,6 +4,14 @@ What changed, newest first, in pig's format: `## Unreleased` while working, `## 
 at release. The version lives in the git tag only, and follows the pi-antigravity release the port
 is in step with.
 
+## [0.17.1] - 2026-12-14
+
+### Added
+
+- Native Antigravity tools now show status-only cards in pig's terminal and web transcripts, so
+  users can see and replay each operation instead of only seeing a working label. pig tool calls
+  retain their original cards without a second ACP observation.
+
 ## [0.17.0] - 2026-12-14
 
 Requires pig 2.0.68 or newer and the official `agy` CLI. In step with the ACP-only

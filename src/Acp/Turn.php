@@ -35,6 +35,7 @@ final class Turn
         public readonly string $id,
         public readonly int $userTurns,
         public readonly ?AbortSignal $hostSignal,
+        private readonly ?NativeToolCards $nativeCards,
     ) {
         $this->controller = new AbortController();
     }
@@ -113,8 +114,12 @@ final class Turn
         return $blocks;
     }
 
-    public function chunk(string $kind, string $text): void
+    public function observeTool(array $call, bool $internal, ?string $status = null): void
     {
+        $this->nativeCards?->observe($call, $internal, $status);
+    }
+
+    public function chunk(string $kind, string $text): void    {
         if (!$this->finished && $text !== '') {
             $this->emit($kind, $text);
         }
@@ -171,6 +176,7 @@ final class Turn
                 $wait->error(new RuntimeException('Antigravity ACP prompt closed before receiving a tool result'));
             }
         }
+        $this->nativeCards?->close($result instanceof AbortError || (is_array($result) && ($result['stopReason'] ?? null) === 'cancelled'));
         // Retain only the tool IDs until pig's next stream can collect the terminal error.
         $this->emit($type, $result);
     }

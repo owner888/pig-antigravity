@@ -18,7 +18,7 @@ Restart pig or run `/reload` after updating. `/login antigravity` and `/antigrav
 
 The extension registers a Provider; [`pig-agy`](https://github.com/owner888/pig-agy) instead offers an external Agent choice that owns the whole pig conversation. Use one entry point for a given conversation. The Provider keeps an ACP session across turns and tool rounds and loads its saved session on resume. If ACP needs a fresh session after a branch or model switch, the extension sends a bounded handoff of prior user and assistant text; it does not replay pig's system prompt or tool results.
 
-ACP can request pig's active tools over an authenticated, per-session loopback MCP bridge. Tool calls go through the native pig runner, including validation, hooks and rendering. Native Antigravity tools still run in `agy`; approvals are interactive by default and are denied in headless mode unless explicitly configured. Registered MCP servers are forwarded to the official Agent.
+ACP can request pig's active tools over an authenticated, per-session loopback MCP bridge. Tool calls go through the native pig runner, including validation, hooks and rendering. Native Antigravity tools still run in `agy`; pig shows status-only tool cards in terminal and web transcripts without recording raw arguments or output. Each pig tool keeps its own card, not a duplicate ACP observation. Approvals are interactive by default and are denied in headless mode unless explicitly configured. Registered MCP servers are forwarded to the official Agent.
 
 ## Commands
 

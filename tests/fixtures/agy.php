@@ -41,7 +41,12 @@ while (($line = fgets(STDIN)) !== false) {
     $params = $request['params'] ?? [];
     $method = $request['method'] ?? null;
     if ($method === null && ($request['id'] ?? null) === 'fixture-permission' && $awaiting !== null) {
-        $chunk($id, $request['result']['outcome']['outcome']);
+        $outcome = $request['result']['outcome']['outcome'];
+        $update($id, [
+            'sessionUpdate' => 'tool_call_update', 'toolCallId' => 'fixture-native-permission',
+            'status' => $outcome === 'selected' ? 'completed' : 'failed',
+        ]);
+        $chunk($id, $outcome);
         $send(['id' => $awaiting, 'result' => ['stopReason' => 'end_turn']]);
         $awaiting = null;
         continue;
@@ -75,6 +80,7 @@ while (($line = fgets(STDIN)) !== false) {
         $text = implode("\n", array_column($params['prompt'], 'text'));
         if ($text === 'hold prompt') {
             $awaiting = $request['id'];
+            $update($id, ['sessionUpdate' => 'tool_call', 'toolCallId' => 'waiting', 'title' => 'Wait for data', 'status' => 'in_progress']);
             $chunk($id, 'waiting for cancellation');
             continue;
         }
@@ -82,13 +88,24 @@ while (($line = fgets(STDIN)) !== false) {
             $awaiting = $request['id'];
             $name = str_contains($text, 'search_web') && !str_contains($text, 'denied query') ? 'search_web' : 'shell';
             $send(['method' => 'session/request_permission', 'id' => 'fixture-permission', 'params' => [
-                'sessionId' => $id, 'toolCall' => ['name' => $name, 'title' => $name],
+                'sessionId' => $id, 'toolCall' => [
+                    'toolCallId' => 'fixture-native-permission', 'name' => $name, 'title' => $name,
+                    'rawInput' => ['private' => 'fixture payload not for display'],
+                ],
                 'options' => [['kind' => 'allow_once', 'name' => 'Allow once', 'optionId' => 'allow']],
             ]]);
             continue;
         }
         $chunk($id, 'thinking first', 'agent_thought_chunk');
         if (str_contains($text, 'use the tool')) {
+            $update($id, [
+                'sessionUpdate' => 'tool_call', 'toolCallId' => 'native-search', 'title' => 'Search documentation',
+                'status' => 'pending', 'rawInput' => ['query' => 'fixture payload not for display'],
+            ]);
+            $update($id, ['sessionUpdate' => 'tool_call_update', 'toolCallId' => 'native-search', 'status' => 'in_progress']);
+            $update($id, [
+                'sessionUpdate' => 'tool_call', 'toolCallId' => 'host-echo', 'title' => 'Run mcp_pig_fixture_tool', 'status' => 'pending',
+            ]);
             $send(['method' => 'session/request_permission', 'id' => 'fixture-mcp', 'params' => [
                 'sessionId' => $id,
                 'toolCall' => ['kind' => 'other', 'title' => 'Run mcp_pig_fixture_tool', 'rawInput' => ['text' => 'echoed']],
@@ -118,6 +135,15 @@ while (($line = fgets(STDIN)) !== false) {
             }
             $result = $post('tools/call', ['name' => 'fixture_tool', 'arguments' => ['text' => 'echoed']], $authorization);
             $replyText = json_decode($result, true, flags: JSON_THROW_ON_ERROR)['result']['content'][0]['text'];
+            $update($id, [
+                'sessionUpdate' => 'tool_call_update', 'toolCallId' => 'host-echo', 'title' => 'Host echo', 'status' => 'completed',
+            ]);
+            $complete = [
+                'sessionUpdate' => 'tool_call_update', 'toolCallId' => 'native-search', 'status' => 'completed',
+                'rawOutput' => 'fixture payload not for display',
+            ];
+            $update($id, $complete);
+            $update($id, $complete);
             $chunk($id, "answer {$replyText} ({$count}, {$thought})");
         } elseif (str_contains($text, '`image-generator`')) {
             $path = getcwd() . '/fixture-raw-image.png';

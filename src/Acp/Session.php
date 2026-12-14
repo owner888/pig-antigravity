@@ -9,6 +9,7 @@ use Pig\Ai\Model;
 use Pig\Ai\Tool;
 use Pig\Async\AbortSignal;
 use Pig\CodingAgent\Extensions\ExtensionContext;
+use Pig\CodingAgent\Logger;
 use Pig\CodingAgent\RegisteredMcpServer;
 use PigAntigravity\Redaction;
 use RuntimeException;
@@ -92,11 +93,18 @@ final class Session
 
     public function begin(array $blocks, int $count, ?AbortSignal $signal): Turn
     {
+        $renderer = null;
+        try {
+            $renderer = $this->context?->toolExecutionRenderer(persist: true);
+        } catch (Throwable $error) {
+            Logger::warning('Antigravity tool renderer: ' . Redaction::redactSecrets($error->getMessage()));
+        }
         $turn = $this->turn = new Turn(
             $this->client ?? throw new RuntimeException('Antigravity ACP is not running'),
             $this->id ?? throw new RuntimeException('No Antigravity ACP session'),
             $count,
             $signal,
+            $renderer === null ? null : new NativeToolCards($renderer),
         );
         $this->context?->ui->setWorkingMessage('Antigravity ACP');
         $turn->start($blocks);
@@ -330,7 +338,10 @@ final class Session
         if (!is_string($id) || ($this->id !== null && $this->id !== $id)) {
             return;
         }
-        $update = $notification['update'] ?? [];
+        $update = $notification['update'] ?? null;
+        if (!is_array($update)) {
+            return;
+        }
         $kind = $update['sessionUpdate'] ?? null;
         if ($kind === 'available_commands_update' && is_array($update['availableCommands'] ?? null)) {
             $this->commands = $update['availableCommands'];
@@ -346,11 +357,8 @@ final class Session
 
         if (in_array($kind, ['agent_message_chunk', 'agent_thought_chunk'], true) && is_string($text = $update['content']['text'] ?? null)) {
             $this->turn->chunk($kind === 'agent_thought_chunk' ? 'thinking' : 'text', self::clean($text));
-        } elseif (in_array($kind, ['tool_call', 'tool_call_update'], true) && !$this->internalCall($update)) {
-            $title = (string) ($update['title'] ?? $update['name'] ?? '');
-            if ($title !== '') {
-                $this->context?->ui->setWorkingMessage('Antigravity: ' . self::clean($title));
-            }
+        } elseif (in_array($kind, ['tool_call', 'tool_call_update'], true)) {
+            $this->turn->observeTool($update, $this->internalCall($update) || self::bridgeObservation($update));
         } elseif ($kind === 'plan' && is_array($update['entries'] ?? null)) {
             $lines = [];
             foreach ($update['entries'] as $entry) {
@@ -380,8 +388,18 @@ final class Session
             || $this->turn === null || $this->turn->hostSignal?->aborted()) {
             return null;
         }
+        $turn = $this->turn;
         $options = $params['options'] ?? [];
-        if ($this->autoApprove || $this->internalCall($params['toolCall'] ?? [])) {
+        $call = $params['toolCall'] ?? [];
+        if (!is_array($call) || !is_array($options)) {
+            return null;
+        }
+        $internal = $this->internalCall($call);
+        $observed = $internal || self::bridgeObservation($call);
+        if ($observed) {
+            $turn->observeTool($call, true);
+        }
+        if ($this->autoApprove || $internal) {
             foreach (['allow_once', 'allow_always'] as $kind) {
                 foreach ($options as $option) {
                     if (($option['kind'] ?? null) === $kind) {
@@ -396,11 +414,27 @@ final class Session
         }
         $labels = [];
         foreach ($options as $option) {
-            $labels[self::clean((string) $option['name']) . ' [' . $option['optionId'] . ']'] = $option['optionId'];
+            $labels[self::clean((string) $option['name']) . ' [' . $option['optionId'] . ']'] = $option;
         }
-        $title = self::clean((string) ($params['toolCall']['title'] ?? 'Allow Antigravity action?'));
-        $choice = $this->context->ui->select($title, array_keys($labels), ['signal' => $this->turn->hostSignal]);
-        return $choice === null ? null : ($labels[$choice] ?? null);
+        $title = self::clean((string) ($call['title'] ?? 'Allow Antigravity action?'));
+        $choice = $this->context->ui->select($title, array_keys($labels), ['signal' => $turn->hostSignal]);
+        $selected = $choice === null ? null : ($labels[$choice] ?? null);
+        if (!$observed && ($selected === null || in_array($selected['kind'] ?? null, ['reject_once', 'reject_always'], true))) {
+            $turn->observeTool($call, false, 'denied');
+        }
+        return $selected['optionId'] ?? null;
+    }
+
+    /** ACP status updates may omit kind or arguments. This recognition is never an authorization. */
+    private static function bridgeObservation(array $call): bool
+    {
+        foreach (['name', 'title'] as $field) {
+            $value = $call[$field] ?? null;
+            if (is_string($value) && preg_match('/\A(?:Run )?mcp_' . Bridge::NAME . '_[a-zA-Z0-9_-]+\z/', $value) === 1) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private function internalCall(array $call): bool
