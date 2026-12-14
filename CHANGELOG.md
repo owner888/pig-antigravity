@@ -4,6 +4,18 @@ What changed, newest first, in pig's format: `## Unreleased` while working, `## 
 at release. The version lives in the git tag only, and follows the pi-antigravity release the port
 is in step with.
 
+## [0.17.4] - 2026-12-14
+
+### Added
+
+- Show the official ACP context-window usage in `/antigravity.acp` and `/antigravity.usage` when
+  `agy` reports it, separately from subscription quota and pig's per-turn token counts.
+
+### Fixed
+
+- Keep the saved ACP binding when a conversation cannot be loaded. Stop the turn instead of
+  silently starting a new conversation; retry or use `/antigravity.acp reset` to start fresh.
+
 ## [0.17.3] - 2026-12-14
 
 ### Added

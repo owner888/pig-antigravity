@@ -86,6 +86,7 @@ final class AcpTest extends TestCase
                 $call = $first->content[1];
                 self::assertInstanceOf(ToolCall::class, $call);
                 self::assertSame(['text' => 'echoed'], $call->arguments);
+                self::assertSame('ACP context: 32,000 / 1,000,000 tokens (3.2%)', $session->contextUsageLine());
                 self::assertSame(
                     ['tool_execution_start', 'tool_execution_update', 'tool_execution_update'],
                     array_column($events, 'type'),
@@ -134,10 +135,61 @@ final class AcpTest extends TestCase
                 $resumed = $provider->stream($model, $context, new SimpleStreamOptions())->result()->await();
                 self::assertSame(StopReason::Stop, $resumed->stopReason, $resumed->errorMessage ?? '');
                 self::assertSame('resumed:1:next', $resumed->content[1]->text);
+                self::assertSame('ACP context: 48,000 / 1,000,000 tokens (4.8%)', $session->contextUsageLine());
                 $session->reset(forgetSaved: true);
+                self::assertSame('ACP context: not reported', $session->contextUsageLine());
                 $fresh = $provider->stream($model, $context, new SimpleStreamOptions())->result()->await();
                 self::assertStringContainsString('[User]: earlier', $fresh->content[1]->text);
                 self::assertStringNotContainsString('Never forward this', $fresh->content[1]->text);
+            } finally {
+                $session->reset();
+            }
+        });
+    }
+
+    public function testUsageReportedDuringSessionCreationIsAvailableBeforeTheFirstPrompt(): void
+    {
+        Async::run(function (): void {
+            $session = new Session(static fn (): array => [], static function (): void {}, new Catalog());
+            try {
+                self::assertSame('ACP context: not reported', $session->contextUsageLine());
+                self::assertTrue($session->ensure());
+                self::assertSame('ACP context: 0 / 1,000,000 tokens (0.0%)', $session->contextUsageLine());
+            } finally {
+                $session->reset();
+            }
+        });
+    }
+
+    public function testARejectedResumeKeepsTheBindingUntilExplicitlyReset(): void
+    {
+        Async::run(function (): void {
+            $catalog = new Catalog();
+            $saved = [];
+            $session = new Session(static fn (): array => [], static function (?string $id) use (&$saved): void {
+                $saved[] = $id;
+            }, $catalog);
+            $session->restore('fixture-unavailable');
+            $provider = new Provider($session);
+            $model = $catalog->initial()[0];
+            $context = Transcript::normalizeContext(new Context([new UserMessage('continue where we left off')]));
+            try {
+                for ($attempt = 0; $attempt < 2; $attempt++) {
+                    $result = $provider->stream($model, $context, new SimpleStreamOptions())->result()->await();
+                    self::assertSame(StopReason::Error, $result->stopReason);
+                    self::assertStringContainsString('Saved conversation not found', $result->errorMessage ?? '');
+                    self::assertStringContainsString('/antigravity.acp reset', $result->errorMessage ?? '');
+                    self::assertSame([], $result->content);
+                    self::assertSame('fixture-unavailable', $session->snapshot()['sessionId']);
+                    self::assertSame([], $saved);
+                    self::assertSame('ACP context: not reported', $session->contextUsageLine());
+                }
+                $session->reset(forgetSaved: true);
+                self::assertSame([null], $saved);
+                $fresh = $provider->stream($model, $context, new SimpleStreamOptions())->result()->await();
+                self::assertSame(StopReason::Stop, $fresh->stopReason, $fresh->errorMessage ?? '');
+                self::assertSame('fresh:1:continue where we left off', $fresh->content[1]->text);
+                self::assertCount(2, $saved);
             } finally {
                 $session->reset();
             }

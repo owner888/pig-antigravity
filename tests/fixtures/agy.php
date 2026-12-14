@@ -67,10 +67,17 @@ while (($line = fgets(STDIN)) !== false) {
     if ($method === 'initialize') {
         $reply = ['protocolVersion' => 1, 'agentInfo' => ['name' => 'fixture', 'version' => '99.0']];
     } elseif ($method === 'session/new' || $method === 'session/load') {
+        if ($method === 'session/load' && $params['sessionId'] === 'fixture-unavailable') {
+            $send(['id' => $request['id'], 'error' => ['code' => -32004, 'message' => 'Saved conversation not found']]);
+            continue;
+        }
         $servers = $params['mcpServers'];
         $loaded = $method === 'session/load';
         if ($loaded) {
             $id = $params['sessionId'];
+            $update($id, ['sessionUpdate' => 'usage_update', 'used' => 48000, 'size' => 1000000]);
+        } else {
+            $update($id, ['sessionUpdate' => 'usage_update', 'used' => 0, 'size' => 1000000]);
         }
         $update($id, ['sessionUpdate' => 'available_commands_update', 'availableCommands' => [['name' => 'plan', 'description' => 'plan first']]]);
         $reply = ['sessionId' => $id, 'configOptions' => $config($mode), '_meta' => ['antigravity' => ['tier' => ['name' => 'Fixture']]]];
@@ -82,6 +89,11 @@ while (($line = fgets(STDIN)) !== false) {
         }
     } elseif ($method === 'session/prompt') {
         $count++;
+        if (!$loaded) {
+            $update($id, ['sessionUpdate' => 'usage_update', 'used' => 32000, 'size' => 1000000]);
+        }
+        $update('unrelated-fixture-session', ['sessionUpdate' => 'usage_update', 'used' => 17, 'size' => 20]);
+        $update($id, ['sessionUpdate' => 'usage_update', 'used' => 17, 'size' => 0]);
         $text = implode("\n", array_column($params['prompt'], 'text'));
         if ($text === 'hold prompt') {
             $awaiting = $request['id'];

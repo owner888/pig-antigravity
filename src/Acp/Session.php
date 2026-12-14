@@ -27,6 +27,8 @@ final class Session
     private ?string $thought = null;
     private ?string $version = null;
     private ?string $tier = null;
+    /** @var array{id: string, used: int, size: int}|null */
+    private ?array $contextUsage = null;
     private ?Turn $turn = null;
     private ?ExtensionContext $context = null;
     private array $config = [];
@@ -65,8 +67,25 @@ final class Session
         }
     }
 
-    public function restore(?string $id): void    {
+    public function restore(?string $id): void
+    {
         $this->resumeId = $id;
+    }
+
+    /** Cumulative context from ACP, independent of the CLI's subscription quota or a turn's tokens. */
+    public function contextUsageLine(): string
+    {
+        $usage = $this->contextUsage;
+        if ($usage === null || $usage['id'] !== $this->id) {
+            return 'ACP context: not reported';
+        }
+
+        return sprintf(
+            'ACP context: %s / %s tokens (%s%%)',
+            number_format($usage['used']),
+            number_format($usage['size']),
+            number_format($usage['used'] / $usage['size'] * 100, 1),
+        );
     }
 
     public function snapshot(): array
@@ -152,6 +171,7 @@ final class Session
         if ($this->client?->alive() !== true) {
             $this->bridge->close();
             $this->id = null;
+            $this->contextUsage = null;
             $this->client?->close();
             $client = new Client(Cli::transport($cwd, $this->autoApprove), $this->update(...), $this->permission(...));
             try {
@@ -178,13 +198,21 @@ final class Session
                     throw new RuntimeException('Antigravity ACP loaded a different conversation');
                 }
             } catch (Throwable $error) {
+                try {
+                    $this->reset();
+                } finally {
+                    $this->restore($resume);
+                }
                 $signal?->throwIfAborted();
                 if (Cli::accountRefused($error)) {
                     throw $error;
                 }
-                // Upstream starts fresh if a saved session is no longer loadable.
-                $this->context?->ui->notify('Could not resume Antigravity: ' . Redaction::redactSecrets($error->getMessage()), 'warning');
-                $resume = null;
+                // Unlike upstream, never turn a failed resume into a new conversation.
+                throw new RuntimeException(
+                    'Could not resume Antigravity ACP: ' . Redaction::redactSecrets($error->getMessage())
+                    . '. The saved session was kept. Retry or use /antigravity.acp reset to start fresh.',
+                    previous: $error,
+                );
             }
         }
         if ($resume === null) {
@@ -310,6 +338,7 @@ final class Session
         $this->id = $this->resumeId = null;
         $this->syncedTurns = $this->toolCount = 0;
         $this->runtimeModel = $this->thought = $this->tier = null;
+        $this->contextUsage = null;
         $this->config = $this->models = $this->commands = [];
         try {
             $this->turn?->cancel('Antigravity ACP session reset');
@@ -346,7 +375,12 @@ final class Session
             return;
         }
         $kind = $update['sessionUpdate'] ?? null;
-        if ($kind === 'available_commands_update' && is_array($update['availableCommands'] ?? null)) {
+        $expectedId = $this->id ?? $this->resumeId;
+        if ($kind === 'usage_update' && ($expectedId === null || $id === $expectedId)
+            && is_int($used = $update['used'] ?? null) && $used >= 0
+            && is_int($size = $update['size'] ?? null) && $size > 0) {
+            $this->contextUsage = ['id' => $id, 'used' => $used, 'size' => $size];
+        } elseif ($kind === 'available_commands_update' && is_array($update['availableCommands'] ?? null)) {
             $this->commands = $update['availableCommands'];
         } elseif ($kind === 'config_option_update' && is_array($update['configOptions'] ?? null)) {
             $this->ingest($update['configOptions']);

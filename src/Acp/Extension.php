@@ -157,8 +157,9 @@ final class Extension
     private function commands(): void
     {
         $this->command('acp', 'Inspect or configure Antigravity ACP', $this->acp(...));
-        $this->command('usage', 'Show quota pools via official agy usage',
-            static fn (string $args, ExtensionContext $ctx): string => UsageView::text(Usage::fetch($ctx->signal), title: 'Antigravity Usage (via agy CLI)'));
+        $this->command('usage', 'Show official agy quota pools and the current ACP context',
+            fn (string $args, ExtensionContext $ctx): string => UsageView::text(Usage::fetch($ctx->signal), title: 'Antigravity Usage (via agy CLI)')
+                . "\n\n" . $this->session->contextUsageLine());
         $this->command('models', 'List models and thinking levels via official agy models', function (string $args, ExtensionContext $ctx): string {
             $models = $this->session->snapshot()['models'];
             $models = $models === [] ? $this->catalog->discover($ctx->signal, $ctx->cwd) : $models;
@@ -272,6 +273,7 @@ final class Extension
             'autoApprove=' . ($snap['autoApprove'] ? 'enabled' : 'disabled'),
             'toolsBridged=' . $snap['toolsBridged'],
             'activeModel=' . ($snap['model'] ?? '-') . ($snap['thoughtLevel'] === null ? '' : " ({$snap['thoughtLevel']})"),
+            $this->session->contextUsageLine(),
         ];
         if ($doctor) {
             try {

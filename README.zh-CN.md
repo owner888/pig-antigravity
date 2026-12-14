@@ -16,7 +16,7 @@ agy login
 
 更新后重启 pig，或运行 `/reload`。`/login antigravity` 和 `/antigravity.acp login` 也会调用 `agy acp --login`。运行 `/antigravity.models` 或 `/antigravity.refresh`，再用 `/model antigravity/<模型 ID>` 选择模型。使用 `/thinking` 或模型选择器调整思考档位。即使 pig 里已有旧的 Antigravity 登录，也需要在官方 `agy` 中完成登录。
 
-本扩展注册的是 Provider；[`pig-agy`](https://github.com/owner888/pig-agy) 提供的则是接管整段 pig 会话的外部 Agent。一个会话选一种入口。Provider 会在多轮对话及工具调用之间保持同一个 ACP 会话，并在恢复时加载保存的 ACP 会话。分支或换模型后如果必须创建新 ACP 会话，扩展会附带一段有长度限制的历史用户和助手文本，不会重放 pig 的系统提示词或工具结果。
+本扩展注册的是 Provider；[`pig-agy`](https://github.com/owner888/pig-agy) 提供的则是接管整段 pig 会话的外部 Agent。一个会话选一种入口。Provider 会在多轮对话及工具调用之间保持同一个 ACP 会话，并在恢复时加载保存的 ACP 会话。加载失败时会停止并保留绑定；可重试，或明确运行 `/antigravity.acp reset` 新建会话。分支或换模型后如果必须创建新 ACP 会话，扩展会附带一段有长度限制的历史用户和助手文本，不会重放 pig 的系统提示词或工具结果。
 
 ACP 通过按会话授权的本地 MCP 桥调用 pig 的活跃工具。工具由 pig 原生执行，包括参数校验、钩子和界面渲染。Antigravity 自带工具仍由 `agy` 执行；pig 在终端和网页对话中保留状态卡，不记录原始参数或输出。pig 自己执行的工具只显示原有卡片，不重复显示 ACP 通知。默认交互确认；无界面时拒绝，除非显式配置自动批准。已注册的 MCP 服务也会转给官方 Agent。
 
@@ -33,13 +33,13 @@ v0.17.3 以前保存的绑定仍可续聊，但不会自动清理。
 
 | 命令 | 用途 |
 | --- | --- |
-| `/antigravity.acp [status]` | 查看 ACP 状态、模型、思考档位、模式和会话。 |
+| `/antigravity.acp [status]` | 查看 ACP 状态、模型、思考档位、模式、会话及官方上报的上下文用量。 |
 | `/antigravity.acp mode <default\|accept-edits\|auto\|plan>` | 切换 ACP 权限模式。 |
 | `/antigravity.acp auto-approve <on\|off>` | 切换原生权限的自动批准，默认关闭。 |
 | `/antigravity.acp commands` / `run /<命令> [参数]` | 列出官方命令和技能，或将命令发给已选中的 Antigravity Agent。 |
 | `/antigravity.acp reset` / `login` | 忘记当前 ACP 会话绑定，或启动官方登录。 |
 | `/antigravity.models` / `/antigravity.refresh` | 列出实际提供的模型和思考档位，或刷新并保存目录。 |
-| `/antigravity.usage` | 通过 `agy usage` 查看额度。pig 的 `/usage` 和网页 Usage 面板也显示同一份报告。 |
+| `/antigravity.usage` | 通过 `agy usage` 查看额度，并显示当前 ACP 会话上报的上下文用量。pig 的 `/usage` 和网页用量面板仍只显示订阅额度。 |
 | `/antigravity.credits [on\|off]` | 查看或显式更改官方 `~/.gemini/antigravity-cli/settings.json` 里的 `useG1Credits`。扩展不会自动启用。 |
 | `/antigravity.search [--thinking] [--url <网址>] <查询>` | 通过官方 ACP 搜索，`--url` 可重复指定。 |
 | `/antigravity.image [--ratio X:Y] [--path 文件] <提示词>` | 通过官方 ACP 生成图片，默认保存至项目内的 `.pig/generated-images/`。 |

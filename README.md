@@ -16,7 +16,7 @@ agy login
 
 Restart pig or run `/reload` after updating. `/login antigravity` and `/antigravity.acp login` also delegate to `agy acp --login`. Run `/antigravity.models` or `/antigravity.refresh`, then select `/model antigravity/<model-id>`. Set thinking with `/thinking` or the model picker. A working `agy` sign-in is needed even if pig already has an old Antigravity login.
 
-The extension registers a Provider; [`pig-agy`](https://github.com/owner888/pig-agy) instead offers an external Agent choice that owns the whole pig conversation. Use one entry point for a given conversation. The Provider keeps an ACP session across turns and tool rounds and loads its saved session on resume. If ACP needs a fresh session after a branch or model switch, the extension sends a bounded handoff of prior user and assistant text; it does not replay pig's system prompt or tool results.
+The extension registers a Provider; [`pig-agy`](https://github.com/owner888/pig-agy) instead offers an external Agent choice that owns the whole pig conversation. Use one entry point for a given conversation. The Provider keeps an ACP session across turns and tool rounds and loads its saved session on resume. If loading fails, it stops and retains the binding; retry or explicitly run `/antigravity.acp reset` to start a new conversation. If ACP needs a fresh session after a branch or model switch, the extension sends a bounded handoff of prior user and assistant text; it does not replay pig's system prompt or tool results.
 
 ACP can request pig's active tools over an authenticated, per-session loopback MCP bridge. Tool calls go through the native pig runner, including validation, hooks and rendering. Native Antigravity tools still run in `agy`; pig shows status-only tool cards in terminal and web transcripts without recording raw arguments or output. Each pig tool keeps its own card, not a duplicate ACP observation. Approvals are interactive by default and are denied in headless mode unless explicitly configured. Registered MCP servers are forwarded to the official Agent.
 
@@ -36,13 +36,13 @@ for the run.
 
 | Command | Purpose |
 | --- | --- |
-| `/antigravity.acp [status]` | Show ACP status, active model, thinking, mode and session. |
+| `/antigravity.acp [status]` | Show ACP status, active model, thinking, mode, session and reported context usage. |
 | `/antigravity.acp mode <default\|accept-edits\|auto\|plan>` | Change the ACP permission mode. |
 | `/antigravity.acp auto-approve <on\|off>` | Toggle automatic native permission approval. Off by default. |
 | `/antigravity.acp commands` / `run /<command> [args]` | List official commands and skills or send one to the selected Antigravity Agent. |
 | `/antigravity.acp reset` / `login` | Forget the current ACP binding or launch the official login. |
 | `/antigravity.models` / `/antigravity.refresh` | List advertised models and thinking levels or refresh the persisted catalogue. |
-| `/antigravity.usage` | Show quota via `agy usage`. The same report is available in pig's `/usage` and the web Usage panel. |
+| `/antigravity.usage` | Show quota via `agy usage` and the current ACP context usage when reported. pig's `/usage` and the web Usage panel still show subscription quota only. |
 | `/antigravity.credits [on\|off]` | Read or explicitly change `useG1Credits` in the official `~/.gemini/antigravity-cli/settings.json`. The extension never enables it automatically. |
 | `/antigravity.search [--thinking] [--url <url>] <query>` | Search via official ACP. Repeat `--url` to add focus URLs. |
 | `/antigravity.image [--ratio X:Y] [--path file] <prompt>` | Generate via official ACP. Defaults to `.pig/generated-images/` in the project. |
