@@ -8,6 +8,8 @@ use PHPUnit\Framework\TestCase;
 use Pig\Ai\Context;
 use Pig\Ai\Extension\RefreshModelsContext;
 use Pig\Ai\Http\ResponseBody;
+use Pig\Ai\Models;
+use Pig\Ai\Pricing;
 use Pig\Ai\ReasoningEffort;
 use Pig\Ai\SimpleStreamOptions;
 use Pig\Ai\StopReason;
@@ -25,7 +27,9 @@ use Pig\CodingAgent\CodingAgent;
 use Pig\CodingAgent\Extensions\ExtensionContext;
 use Pig\CodingAgent\Extensions\ExtensionToolExecutionRenderer;
 use Pig\CodingAgent\Rpc\RpcToolExecutionRenderer;
+use Pig\CodingAgent\Session\Compaction;
 use Pig\CodingAgent\Session\CustomMessage;
+use Pig\CodingAgent\Session\SessionManager;
 use Pig\CodingAgent\Session\ToolExecutionRecord;
 use PigAntigravity\Acp\Catalog;
 use PigAntigravity\Acp\Cli;
@@ -284,6 +288,7 @@ final class AcpTest extends TestCase
                 }, true, (new AbortController())->signal,
             ));
             self::assertSame('gemini-4-neon', $published['models'][0]['id']);
+            self::assertSame(['input' => 3.0, 'output' => 15.0, 'cacheRead' => 0.15, 'cacheWrite' => 3.0], $published['models'][0]['cost']);
             self::assertSame('gemini-4-neon-high', $published['models'][0]['acpRoute']['routing']['high']);
             $login = new Login();
             $marker = $login->login(static function (): void {}, static fn (): ?string => null);
@@ -298,6 +303,32 @@ final class AcpTest extends TestCase
                 $tasks->close();
             }
         });
+    }
+
+    public function testCachedNeonUsesItsOwnPriceWithoutRediscovery(): void
+    {
+        $catalog = new Catalog();
+        $group = Catalog::group([['modelId' => 'gemini-4-neon-high', 'name' => 'Gemini Neon (High)']]);
+        $row = [
+            ...$group['models'][0],
+            'api' => 'antigravity-api', 'baseUrl' => Cli::BASE_URL,
+            'acpRoute' => $group['routing']['gemini-4-neon'],
+            'cost' => ['input' => 0.75, 'output' => 3.75, 'cacheRead' => 0.075, 'cacheWrite' => 0.75],
+        ];
+
+        try {
+            $catalog->refresh(new RefreshModelsContext(null, ['models' => [$row]],
+                static function (?array $data, \Closure $install): bool {
+                    self::assertNull($data, 'Offline restore must not rewrite the store.');
+                    $install();
+                    return true;
+                }, false, (new AbortController())->signal,
+            ));
+            self::assertEquals(new Pricing(3.0, 15.0, 0.15, 3.0), Models::find('antigravity', 'gemini-4-neon')?->pricing);
+            self::assertSame('gemini-4-neon-high', $catalog->runtimeId('gemini-4-neon', 'high'));
+        } finally {
+            Models::forgetProvider('antigravity');
+        }
     }
 
     public function testImageTaskCopiesOnlyAValidatedImageIntoTheProject(): void
@@ -387,5 +418,74 @@ final class AcpTest extends TestCase
         } finally {
             unlink($path);
         }
+    }
+
+    public function testStatelessSummarizationRunsInIsolatedEphemeralSessionWithoutBreakingOwnership(): void
+    {
+        Async::run(function (): void {
+            $catalog = new Catalog();
+            $persisted = [];
+            $session = new Session(
+                static fn (): array => [],
+                static function (?string $id, ?string $cwd) use (&$persisted): void {
+                    $persisted[] = $id;
+                },
+                $catalog,
+            );
+            $store = SessionManager::previewOf(getcwd() ?: '.', []);
+            $ownerId = $store->id;
+            $session->context(new ExtensionContext(getcwd() ?: '.', store: $store));
+            $provider = new Provider($session);
+            $model = new \Pig\Ai\Model('gemini-4-neon', 'Neon', \Pig\Ai\Api::Extension, 'antigravity', Cli::BASE_URL, 128000, 8192);
+            try {
+                // 1. Main conversation turn binds the ACP session.
+                $main = $provider->stream(
+                    $model,
+                    Transcript::normalizeContext(new Context([new UserMessage('hello main')])),
+                    new SimpleStreamOptions(sessionId: $ownerId),
+                )->result()->await();
+                self::assertSame(StopReason::Stop, $main->stopReason, $main->errorMessage ?? '');
+                self::assertSame(1, $session->syncedTurns());
+                self::assertCount(1, $persisted);
+                $boundAcpId = $session->snapshot()['sessionId'];
+                $boundUsage = $session->contextUsageLine();
+
+                // 2. Normal turn from another pig conversation is still rejected.
+                $foreign = $provider->stream(
+                    $model,
+                    Transcript::normalizeContext(new Context([new UserMessage('foreign turn')])),
+                    new SimpleStreamOptions(sessionId: 'different-pig-session'),
+                )->result()->await();
+                self::assertSame(StopReason::Error, $foreign->stopReason);
+                self::assertSame('Antigravity ACP cannot share an agent session across pig conversations.', $foreign->errorMessage);
+
+                // 3. Compaction / overflow summarization (cacheRetention: none + fresh random UUID, 0 tools)
+                // runs in an isolated ephemeral ACP session and leaves the main session untouched.
+                $summary = Compaction::completeSummarization(
+                    $model,
+                    Compaction::buildSummarizationContext('summarize conversation'),
+                    new SimpleStreamOptions(apiKey: Cli::MARKER),
+                    streamFn: $provider->stream(...),
+                );
+                self::assertSame(StopReason::Stop, $summary->stopReason, $summary->errorMessage ?? '');
+                self::assertStringContainsString('fresh:1:summarize conversation', $summary->content[1]->text);
+                self::assertSame($boundAcpId, $session->snapshot()['sessionId']);
+                self::assertSame(1, $session->syncedTurns());
+                self::assertSame($boundUsage, $session->contextUsageLine());
+                self::assertCount(1, $persisted, 'Ephemeral summarization must never persist over the main binding.');
+
+                // 4. Ephemeral summarization rejects any tool permission requests.
+                $denied = Compaction::completeSummarization(
+                    $model,
+                    Compaction::buildSummarizationContext('permission'),
+                    new SimpleStreamOptions(apiKey: Cli::MARKER),
+                    streamFn: $provider->stream(...),
+                );
+                self::assertSame(StopReason::Stop, $denied->stopReason, $denied->errorMessage ?? '');
+                self::assertSame('cancelled', $denied->content[0]->text);
+            } finally {
+                $session->reset();
+            }
+        });
     }
 }

@@ -142,6 +142,97 @@ final class Session
         }
     }
 
+    /**
+     * Runs a stateless one-off request (compaction, branch summary, translation, bug report)
+     * in an isolated, restricted, tool-less ACP session without touching the conversation's session.
+     *
+     * @param list<array<string, mixed>> $blocks
+     * @return array{turn: Turn, close: Closure(): void, model: string}
+     */
+    public function beginOneOff(
+        Model $model,
+        ?string $thinking,
+        ?string $systemPrompt,
+        array $blocks,
+        ?AbortSignal $signal,
+    ): array {
+        $signal?->throwIfAborted();
+        $cwd = $this->context?->cwd ?? getcwd();
+        if ($cwd === false) {
+            throw new RuntimeException('Could not determine the Antigravity workspace');
+        }
+
+        $turn = null;
+        $sessionId = null;
+        $client = new Client(
+            Cli::transport($cwd, restricted: true),
+            static function (array $notification) use (&$turn, &$sessionId): void {
+                $id = $notification['sessionId'] ?? null;
+                if (!is_string($id) || $sessionId === null || $id !== $sessionId) {
+                    return;
+                }
+                $update = $notification['update'] ?? null;
+                if (!is_array($update) || $turn === null) {
+                    return;
+                }
+                $kind = $update['sessionUpdate'] ?? null;
+                if (($kind === 'agent_message_chunk' || $kind === 'agent_thought_chunk')
+                    && is_string($text = $update['content']['text'] ?? null)) {
+                    $clean = self::clean($text);
+                    if ($clean !== '') {
+                        $turn->chunk($kind === 'agent_message_chunk' ? 'text' : 'thinking', $clean);
+                    }
+                }
+            },
+            // Never approve tool calls or permissions in a stateless summarization helper.
+            static fn (array $params): ?string => null,
+        );
+        $close = static function () use ($client, &$sessionId): void {
+            $id = $sessionId;
+            $sessionId = null;
+            try {
+                if ($id !== null && $client->alive()) {
+                    $client->request('session/close', ['sessionId' => $id], timeout: 3.0);
+                }
+            } catch (Throwable) {
+                // Closing the subprocess ends the ephemeral session cleanly even if session/close is unsupported.
+            } finally {
+                $client->close();
+            }
+        };
+
+        try {
+            $client->initialize($signal);
+            $params = ['cwd' => $cwd, 'mcpServers' => []];
+            if ($systemPrompt !== null && trim($systemPrompt) !== '') {
+                $params['_meta']['antigravity']['systemPrompt']['append'] = trim($systemPrompt);
+            }
+            $reply = $client->request('session/new', $params, $signal);
+            $id = $reply['sessionId'] ?? null;
+            if (!is_string($id) || $id === '') {
+                throw new RuntimeException('Antigravity ACP returned no session ID');
+            }
+            $sessionId = $id;
+            $selected = $this->selectOneOff(
+                $client,
+                $id,
+                $reply['configOptions'] ?? [],
+                $reply['models']['availableModels'] ?? [],
+                $reply['models']['currentModelId'] ?? null,
+                $model,
+                $thinking,
+                $signal,
+            );
+            $turn = new Turn($client, $id, 1, $signal, null);
+            $turn->start($blocks);
+
+            return ['turn' => $turn, 'close' => $close, 'model' => $selected];
+        } catch (Throwable $error) {
+            $close();
+            throw $error;
+        }
+    }
+
     public function syncedTurns(): int
     {
         return $this->syncedTurns;
@@ -303,6 +394,84 @@ final class Session
         return $this->thought === null ? $modelId : "{$modelId} ({$this->thought})";
     }
 
+    private function selectOneOff(
+        Client $client,
+        string $sessionId,
+        array $config,
+        array $models,
+        ?string $runtimeModel,
+        Model $model,
+        ?string $thinking,
+        ?AbortSignal $signal,
+    ): string {
+        $option = static function (array $list, string $id): ?array {
+            foreach ($list as $item) {
+                if (($item['id'] ?? null) === $id || ($item['category'] ?? null) === $id) {
+                    return $item;
+                }
+            }
+            return null;
+        };
+        $thought = $option($config, 'thought_level')['currentValue'] ?? null;
+        $runtimeModel = $option($config, 'model')['currentValue'] ?? $runtimeModel;
+        $base = preg_replace('/-(?:extra-low|extra-high|xhigh|thinking|minimal|medium|high|low)$/', '', $model->id);
+        $modelOption = $option($config, 'model');
+        if ($modelOption !== null && ($choices = self::values($modelOption)) !== []) {
+            $target = in_array($model->id, $choices, true) ? $model->id : $base;
+            if (in_array($target, $choices, true) && $target !== $runtimeModel) {
+                $reply = $client->request('session/set_config_option', [
+                    'sessionId' => $sessionId, 'configId' => $modelOption['id'], 'value' => $target,
+                ], $signal);
+                if (!empty($reply['configOptions'])) {
+                    $config = $reply['configOptions'];
+                }
+                $runtimeModel = $option($config, 'model')['currentValue'] ?? $target;
+            }
+            $thoughtOption = $option($config, 'thought_level');
+            $values = self::values($thoughtOption ?? []);
+            $fallback = match ($thinking) {
+                'off' => ['low', 'minimal', 'medium'],
+                'minimal', 'low' => ['low', 'medium'],
+                'medium' => ['medium', 'low', 'high'],
+                'high' => ['high', 'medium', 'xhigh'],
+                'xhigh', 'max' => ['xhigh', 'high', 'medium'],
+                default => [],
+            };
+            foreach (array_filter([$thinking, ...$fallback]) as $value) {
+                if (in_array($value, $values, true)) {
+                    if ($value !== $thought) {
+                        $reply = $client->request('session/set_config_option', [
+                            'sessionId' => $sessionId, 'configId' => $thoughtOption['id'], 'value' => $value,
+                        ], $signal);
+                        if (!empty($reply['configOptions'])) {
+                            $config = $reply['configOptions'];
+                        }
+                        $thought = $option($config, 'thought_level')['currentValue'] ?? $value;
+                    }
+                    break;
+                }
+            }
+        } else {
+            $target = $this->catalog->runtimeId($model->id, $thinking);
+            $ids = array_column($models, 'modelId');
+            if ($ids !== [] && !in_array($target, $ids, true)) {
+                foreach ($ids as $id) {
+                    if ($id === $model->id || str_starts_with($id, $base . '-')) {
+                        $target = $id;
+                        break;
+                    }
+                }
+            }
+            if ($target !== $runtimeModel) {
+                $client->request('session/set_model', ['sessionId' => $sessionId, 'modelId' => $target], $signal);
+                $runtimeModel = $target;
+            }
+        }
+
+        $modelId = $runtimeModel ?? $model->id;
+        return $thought === null ? $modelId : "{$modelId} ({$thought})";
+    }
+
     public function setMode(string $mode, ?AbortSignal $signal = null): void
     {
         if (!in_array($mode, Cli::MODES, true)) {
@@ -409,10 +578,8 @@ final class Session
 
     private function badge(): void
     {
-        $this->context?->ui->setStatus(
-            'antigravity.acp',
-            $this->client?->alive() === true ? 'agy-acp' . ($this->autoApprove ? ':auto-approve' : ($this->mode === 'default' ? '' : ':' . $this->mode)) : null,
-        );
+        // Do not occupy an extra footer status line for `agy-acp`; `/antigravity.acp` reports full status.
+        $this->context?->ui->setStatus('antigravity.acp', null);
         if ($this->client === null) {
             $this->context?->ui->setWidget('antigravity.plan', null);
             $this->context?->ui->setWorkingMessage();

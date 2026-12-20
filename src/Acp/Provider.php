@@ -73,6 +73,7 @@ final class Provider implements StreamApi
     {
         $builder = new AssistantMessageBuilder($model);
         $turn = null;
+        $oneOffClose = null;
         $signal = $options->signal;
         $block = null;
         $type = null;
@@ -88,7 +89,13 @@ final class Provider implements StreamApi
 
         try {
             $signal?->throwIfAborted();
-            $turn = $this->begin($model, $context, $options);
+            if (self::isStatelessOneOff($context, $options)) {
+                $oneOff = $this->beginOneOff($model, $context, $options);
+                $turn = $oneOff['turn'];
+                $oneOffClose = $oneOff['close'];
+            } else {
+                $turn = $this->begin($model, $context, $options);
+            }
             if ($signal?->aborted()) {
                 $turn->cancel($signal->reason());
             }
@@ -140,7 +147,9 @@ final class Provider implements StreamApi
                             reasoning: isset($usage['thoughtTokens']) ? $thought : null,
                         ));
                     }
-                    $this->session->end($turn, !$stop->isFailure());
+                    if ($oneOffClose === null) {
+                        $this->session->end($turn, !$stop->isFailure());
+                    }
                 }
                 break;
             }
@@ -150,7 +159,13 @@ final class Provider implements StreamApi
             $builder->setErrorMessage(Redaction::redactSecrets($error->getMessage()));
             if ($turn !== null) {
                 $turn->cancel('Antigravity ACP turn ended before the host could consume the result');
-                $this->session->end($turn, false);
+                if ($oneOffClose === null) {
+                    $this->session->end($turn, false);
+                }
+            }
+        } finally {
+            if ($oneOffClose !== null) {
+                $oneOffClose();
             }
         }
 
@@ -161,6 +176,41 @@ final class Provider implements StreamApi
         $this->diagnostics['status'] = $stop->isFailure() ? null : 200;
         $stream->push($stop->isFailure() ? new ErrorEvent($stop, $message) : new DoneEvent($stop, $message));
         $stream->end();
+    }
+
+    /**
+     * Compaction, branch summaries, translations and bug-report helpers call `completeSummarization()`
+     * outside the agent loop with `cacheRetention: 'none'`, a fresh random `sessionId`, one user prompt
+     * and zero tools. Run those in an isolated ephemeral ACP session instead of the main conversation.
+     */
+    private static function isStatelessOneOff(TranscriptContext $context, StreamOptions $options): bool
+    {
+        if ($options->cacheRetention !== 'none') {
+            return false;
+        }
+        $nonSystem = Transcript::withoutInitialSystemMessage($context->messages);
+        return count($nonSystem) === 1
+            && $nonSystem[0] instanceof UserMessage
+            && Transcript::getCurrentTools($context->messages) === [];
+    }
+
+    /** @return array{turn: Turn, close: \Closure(): void, model: string} */
+    private function beginOneOff(Model $model, TranscriptContext $context, StreamOptions $options): array
+    {
+        $nonSystem = Transcript::withoutInitialSystemMessage($context->messages);
+        /** @var UserMessage $user */
+        $user = $nonSystem[0];
+        $blocks = Turn::blocks($user->content);
+        if ($blocks === []) {
+            $blocks[] = ['type' => 'text', 'text' => ''];
+        }
+        $system = Transcript::getInitialSystemMessage($context->messages);
+        $systemPrompt = $system !== null ? $system->content : null;
+        $effort = $options instanceof SimpleStreamOptions ? $options->reasoning?->value : null;
+        $started = $this->session->beginOneOff($model, $effort, $systemPrompt, $blocks, $options->signal);
+        $this->diagnostics['model'] = $started['model'];
+
+        return $started;
     }
 
     private function begin(Model $model, TranscriptContext $context, StreamOptions $options): Turn

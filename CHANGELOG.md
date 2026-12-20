@@ -4,6 +4,19 @@ What changed, newest first, in pig's format: `## Unreleased` while working, `## 
 at release. The version lives in the git tag only, and follows the pi-antigravity release the port
 is in step with.
 
+## [0.17.5] - 2026-12-20
+
+### Fixed
+
+- Show Gemini Neon's standard API list price instead of inheriting the Gemini 3.8 Flash rate.
+  Apply known list prices when loading the cached ACP catalogue, without rediscovering models.
+- Run stateless one-off summarization requests (context overflow recovery, compaction, branch
+  summaries, translation) in an isolated, tool-less ephemeral ACP session instead of failing with
+  `Antigravity ACP cannot share an agent session across pig conversations.`, and reset the bound
+  ACP session on `session_compact` so the next turn continues from the compacted summary.
+- Stop showing the persistent `agy-acp` status line in pig's footer (use `/antigravity.acp` to
+  inspect ACP status).
+
 ## [0.17.4] - 2026-12-14
 
 ### Added

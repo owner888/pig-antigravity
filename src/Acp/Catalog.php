@@ -160,7 +160,8 @@ final class Catalog
     private function models(array $rows): array
     {
         return array_map(static function (array $row): Model {
-            $cost = $row['cost'];
+            // Discovery caches availability and routing; bundled list prices can change independently.
+            $cost = Models::cost($row['id']) ?? $row['cost'];
             return new Model(
                 $row['id'], $row['name'], Api::Extension, Models::PROVIDER, Cli::BASE_URL,
                 $row['contextWindow'], $row['maxTokens'], $row['reasoning'], $row['input'],

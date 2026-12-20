@@ -85,10 +85,10 @@ final class Extension
                 $this->sync($ctx, $ctx->model, $event->level->value);
             }
         });
-        foreach (['session_before_switch', 'session_before_fork', 'session_tree'] as $event) {
+        foreach (['session_before_switch', 'session_before_fork', 'session_tree', 'session_compact'] as $event) {
             $this->pig->on($event, function ($event, ExtensionContext $ctx): void {
                 $this->session->context($ctx);
-                $this->session->reset($event->type() === 'session_tree');
+                $this->session->reset(in_array($event->type(), ['session_tree', 'session_compact'], true));
             });
         }
         $this->pig->on('session_shutdown', function (): void {

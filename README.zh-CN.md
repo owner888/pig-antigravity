@@ -16,6 +16,8 @@ agy login
 
 更新后重启 pig，或运行 `/reload`。`/login antigravity` 和 `/antigravity.acp login` 也会调用 `agy acp --login`。运行 `/antigravity.models` 或 `/antigravity.refresh`，再用 `/model antigravity/<模型 ID>` 选择模型。使用 `/thinking` 或模型选择器调整思考档位。即使 pig 里已有旧的 Antigravity 登录，也需要在官方 `agy` 中完成登录。
 
+模型选择器显示的是 API 公开标价，不是 Antigravity 订阅的实际扣费。
+
 本扩展注册的是 Provider；[`pig-agy`](https://github.com/owner888/pig-agy) 提供的则是接管整段 pig 会话的外部 Agent。一个会话选一种入口。Provider 会在多轮对话及工具调用之间保持同一个 ACP 会话，并在恢复时加载保存的 ACP 会话。加载失败时会停止并保留绑定；可重试，或明确运行 `/antigravity.acp reset` 新建会话。分支或换模型后如果必须创建新 ACP 会话，扩展会附带一段有长度限制的历史用户和助手文本，不会重放 pig 的系统提示词或工具结果。
 
 ACP 通过按会话授权的本地 MCP 桥调用 pig 的活跃工具。工具由 pig 原生执行，包括参数校验、钩子和界面渲染。Antigravity 自带工具仍由 `agy` 执行；pig 在终端和网页对话中保留状态卡，不记录原始参数或输出。pig 自己执行的工具只显示原有卡片，不重复显示 ACP 通知。默认交互确认；无界面时拒绝，除非显式配置自动批准。已注册的 MCP 服务也会转给官方 Agent。

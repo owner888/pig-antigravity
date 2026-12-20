@@ -16,6 +16,8 @@ agy login
 
 Restart pig or run `/reload` after updating. `/login antigravity` and `/antigravity.acp login` also delegate to `agy acp --login`. Run `/antigravity.models` or `/antigravity.refresh`, then select `/model antigravity/<model-id>`. Set thinking with `/thinking` or the model picker. A working `agy` sign-in is needed even if pig already has an old Antigravity login.
 
+Prices in the model picker are API list-price estimates, not charges against your Antigravity subscription.
+
 The extension registers a Provider; [`pig-agy`](https://github.com/owner888/pig-agy) instead offers an external Agent choice that owns the whole pig conversation. Use one entry point for a given conversation. The Provider keeps an ACP session across turns and tool rounds and loads its saved session on resume. If loading fails, it stops and retains the binding; retry or explicitly run `/antigravity.acp reset` to start a new conversation. If ACP needs a fresh session after a branch or model switch, the extension sends a bounded handoff of prior user and assistant text; it does not replay pig's system prompt or tool results.
 
 ACP can request pig's active tools over an authenticated, per-session loopback MCP bridge. Tool calls go through the native pig runner, including validation, hooks and rendering. Native Antigravity tools still run in `agy`; pig shows status-only tool cards in terminal and web transcripts without recording raw arguments or output. Each pig tool keeps its own card, not a duplicate ACP observation. Approvals are interactive by default and are denied in headless mode unless explicitly configured. Registered MCP servers are forwarded to the official Agent.

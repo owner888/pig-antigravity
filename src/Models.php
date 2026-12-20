@@ -21,15 +21,15 @@ final class Models
      * when that date passes." "Gemini bills cached content for storage per hour rather than per
      * token, so there is no cache-write rate to publish; the input rate is used."
      *
-     * The ids are upstream's priced ones — its static rows and its `ANTIGRAVITY_DISCOVERED_MODEL_COSTS`
-     * — and, for the two Claude rows pig ships under the deployment's current ids, the rate
-     * upstream's Opus and Sonnet rows carry (which is what its family template gives 5.5 too). A
-     * model that is not here has no price of its own: `cost()` answers null, "so callers can fall
-     * back rather than publish a guess".
+     * Most rates come from upstream's static and discovered rows, including the Opus and Sonnet
+     * family rates for Claude 5.5. Neon uses the Gemini Developer API Standard rate
+     * (https://aistudio.google.com/docs/pricing) because upstream does not list its price.
+     * For models not here, `cost()` answers null.
      *
      * @var array<string, array{0: float, 1: float, 2: float, 3: float}>
      */
     private const array COSTS = [
+        'gemini-4-neon' => [3.0, 15.0, 0.15, 3.0],
         'gemini-4-hydrogen' => [1.5, 7.5, 0.075, 1.5],
         'gemini-3.8-flash' => [0.75, 3.75, 0.075, 0.75],
         'gemini-3.7-flash' => [0.75, 3.75, 0.075, 0.75],
